@@ -69,10 +69,12 @@ def fetch(queries: list[str] | None = None) -> list[Ad]:
     out: dict[str, Ad] = {}
     for q in (queries or QUERIES):
         try:
-            ads = parse_listing(get(SEARCH_URL.format(q=quote(q)), pause=3).text)
+            # alo.bg often doesn't answer GitHub's servers: fail fast, no retries,
+            # and skip the remaining queries so one dead site doesn't slow the whole run
+            ads = parse_listing(get(SEARCH_URL.format(q=quote(q)), pause=3, retries=0, timeout=(8, 15)).text)
         except Exception as exc:
-            log.warning("alo search '%s' failed: %s", q, exc)
-            continue
+            log.warning("alo search '%s' failed, skipping alo this run: %s", q, exc)
+            break
         log.info("alo '%s': %s ads", q, len(ads))
         for ad in ads:
             out.setdefault(ad.ad_id, ad)
