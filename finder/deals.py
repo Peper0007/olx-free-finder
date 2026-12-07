@@ -141,6 +141,7 @@ def run(settings: dict, seen: dict, now: float, *, analyze, save, requests_left:
     # the freshest first; Gemini gets only what the free/cheap finds left over
     ads.sort(key=lambda a: a.posted_at or 0, reverse=True)
     limit = min(int(cfg.get("max_ai_per_run", 24)), max(0, requests_left) * batch)
+    min_score = int(cfg.get("min_score", 6))  # below it the deal isn't worth buying: don't clutter the dashboard
     todo = ads[:limit]
     log.info("Deals: %s new ads, %s to Gemini (%s requests left this run)", len(ads), len(todo), requests_left)
     analyzed = saved = 0
@@ -163,6 +164,8 @@ def run(settings: dict, seen: dict, now: float, *, analyze, save, requests_left:
             analyzed += 1
             seen[SEEN_PREFIX + ad.key] = now
             log.info("[deal %s %s/10] %s — %s € — %s", ad.deal, verdict.get("score", 0), ad.title, ad.price, ad.url)
+            if int(verdict.get("score", 0) or 0) < min_score:
+                continue  # e.g. asking price at or above the market — evaluated, marked seen, not shown
             save(ad, verdict)
             saved += 1
     return {"deals_new": len(ads), "deals_analyzed": analyzed}
