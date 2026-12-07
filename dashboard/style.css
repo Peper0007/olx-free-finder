@@ -161,3 +161,12 @@ table.runs { width: 100%; border-collapse: collapse; margin-top: 16px; backgroun
 
 .find .hunt { font-weight: 700; color: #ff9f1c; margin: 0 0 4px; }
 .find .lot { font-size: 12px; margin: 4px 0; } .find .lot summary { cursor: pointer; font-weight: 600; }
+
+/* «Сделки» */
+.deal-settings { margin-top: 20px; }
+.deal-settings summary { cursor: pointer; }
+.deal-settings[open] summary { margin-bottom: 8px; }
+.find .kind { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 10px; background: var(--panel2); border: 1px solid var(--line); margin-bottom: 4px; }
+.find .buy { font-size: 14px; margin: 2px 0 4px; color: #e0b341; }
+.status button[data-dst="bought"].on { background: var(--good); border-color: var(--good); color: #062; }
+.status button[data-dst="skip"].on { background: #6b7280; border-color: #6b7280; color: #fff; }
