@@ -21,7 +21,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
-from finder import ai, alive, common, digest, geo, prefilter, remote, state, telegram
+from finder import ai, alive, common, deals, digest, geo, prefilter, remote, state, telegram
 from finder.dedup import fingerprint, title_fingerprint
 from finder.common import Ad, log
 from finder.sources import alo, bazar, olx
@@ -359,6 +359,32 @@ def run(dry_run: bool) -> int:
                         remote.save_find(ad, verdict, sent=(notify and telegram_on) or bool(verdict.get("_was_sent")), run_id=run_id)
                 report(phase="analyze", done=done, todo=len(todo), source=group[-1].source,
                        title=group[-1].title[:120], url=group[-1].url, hits=sent, calls=ai.calls)
+
+        # «Сделки»: paid ads worth buying to resell — dashboard tab only, never Telegram (finder/deals.py)
+        if not first_run and deals.due(settings, seen, now):
+            left_s = budget - (time.time() - now)
+            if left_s > 180:
+                deal_criteria = (settings.get("deals") or {}).get("criteria") or deals.DEALS_CRITERIA
+
+                def analyze_deals(group: list[Ad]):
+                    try:
+                        return ai.analyze_batch(group, model=settings.get("model"), fallbacks=settings.get("fallback_models"),
+                                                criteria=deal_criteria, home=hint)
+                    except ai.QuotaExhausted:
+                        return "quota"
+
+                def save_deal(ad: Ad, verdict: dict):
+                    if dry_run:
+                        print(f"[deal {ad.deal} {verdict.get('score')}/10] {ad.title} — {ad.price} € — {verdict.get('why')} — {ad.url}")
+                    else:
+                        remote.save_deal(ad, verdict, run_id)
+                try:
+                    report(force=True, phase="deals")
+                    stats.update(deals.run(settings, seen, now, analyze=analyze_deals, save=save_deal,
+                                           requests_left=requests_allowed - ai.calls, batch=batch, time_left=left_s - 90))
+                except Exception as exc:
+                    log.exception("Deals search failed: %s", exc)
+                    stats["errors"].append(f"Сделки: {type(exc).__name__}: {exc}"[:200])
 
         if first_run:
             for ad in candidates:
