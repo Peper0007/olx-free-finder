@@ -12,7 +12,27 @@ BASE = "https://bazar.bg"
 LIST_URL = BASE + "/obiavi?free=1&sort=date&page={page}"
 
 
-def parse_listing(html: str) -> list[Ad]:
+_NUM = re.compile(r"(\d[\d\s]*(?:[.,]\d+)?)")
+
+
+def price_eur(text: str) -> float | None:
+    """'15,34 €' → 15.34; '30 лв' → in EUR; 'Подарявам' → 0; no number → None."""
+    if not text:
+        return None
+    if "Подарявам" in text:
+        return 0.0
+    m = _NUM.search(text)
+    if not m:
+        return None
+    try:
+        value = float(m.group(1).replace(" ", "").replace("\u00a0", "").replace(",", "."))
+    except ValueError:
+        return None
+    return round(value / 1.95583, 2) if "лв" in text and "€" not in text else value
+
+
+def parse_listing(html: str, max_price: float | None = None) -> list[Ad]:
+    """Free ads only; with max_price also paid ads costing up to max_price EUR."""
     soup = BeautifulSoup(html, "lxml")
     ads: list[Ad] = []
     seen: set[str] = set()
@@ -22,8 +42,14 @@ def parse_listing(html: str) -> list[Ad]:
             continue
         seen.add(ad_id)
         price = clean(a.select_one(".price").get_text(" ") if a.select_one(".price") else "")
-        if price and "Подарявам" not in price:
-            continue
+        value = 0.0
+        if max_price is None:
+            if price and "Подарявам" not in price:
+                continue
+        else:
+            value = price_eur(price)
+            if value is None or value > max_price:
+                continue  # «Договаряне», no price, or too expensive
         img = a.select_one("img")
         photo = abs_url((img.get("data-src") or img.get("src") or "") if img else "", BASE)
         title_el = a.select_one("span.title")
@@ -37,6 +63,7 @@ def parse_listing(html: str) -> list[Ad]:
                 posted=clean(a.select_one(".date").get_text() if a.select_one(".date") else ""),
                 photos=[photo] if photo else [],
                 needs_details=True,
+                price=value,
             )
         )
     return ads
