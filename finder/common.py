@@ -37,7 +37,7 @@ def session() -> requests.Session:
 on_fetch = None
 
 
-def get(url: str, *, pause: float = 2.0, retries: int = 2, **kwargs) -> requests.Response:
+def get(url: str, *, pause: float = 2.0, retries: int = 2, timeout: float | tuple = 30, **kwargs) -> requests.Response:
     """GET with a polite pause and a couple of retries on transient errors."""
     if on_fetch:
         try:
@@ -47,7 +47,7 @@ def get(url: str, *, pause: float = 2.0, retries: int = 2, **kwargs) -> requests
     last_exc: Exception | None = None
     for attempt in range(retries + 1):
         try:
-            resp = session().get(url, timeout=30, **kwargs)
+            resp = session().get(url, timeout=timeout, **kwargs)
             if resp.status_code in (429, 502, 503, 504) and attempt < retries:
                 time.sleep(10 * (attempt + 1))
                 continue
