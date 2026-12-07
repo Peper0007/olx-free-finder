@@ -27,7 +27,8 @@ def _price_value(text: str) -> float | None:
         return None
 
 
-def parse_listing(html: str) -> list[Ad]:
+def parse_listing(html: str, max_price: float | None = None) -> list[Ad]:
+    """Free ads (price ≤ 2, «1 лв.» is often used for free); with max_price paid ads up to max_price as well."""
     soup = BeautifulSoup(html, "lxml")
     ads: list[Ad] = []
     for item in soup.select("div.listvip-item, div.listtop-item"):
@@ -38,10 +39,15 @@ def parse_listing(html: str) -> list[Ad]:
         if "СУПЕР ТОП" in text or "VIP промотиране" in text:
             continue  # paid business promos, never free items
         price_el = item.select_one(".price_nowrap")
+        value = None
         if price_el:
             value = _price_value(price_el.get_text())
-            if value is not None and value > 2:  # "1 лв." is often used for free items
+            if value is not None and "лв" in price_el.get_text() and "€" not in price_el.get_text():
+                value = round(value / 1.95583, 2)
+            if value is not None and value > (2 if max_price is None else max_price):  # "1 лв." is often used for free items
                 continue
+        if max_price is not None and value is None:
+            continue  # paid search: an ad without a price can't be judged
         link = item.select_one("a[href]")
         href = (link.get("href") if link else "") or ""
         img = item.select_one("img")
@@ -60,6 +66,7 @@ def parse_listing(html: str) -> list[Ad]:
                 location=clean(loc_el.get_text() if loc_el else ""),
                 description=clean(desc_el.get_text(" ") if desc_el else "")[:1500],
                 photos=[photo] if photo and "user_files" in photo else [],
+                price=float(value or 0) if max_price is not None else 0.0,
             )
         )
     return ads
