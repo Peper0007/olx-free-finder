@@ -300,9 +300,9 @@ def test_deals_collect_and_run():
         assert {a.ad_id: a.deal for a in got} == {"1": "optics", "3": "repair", "5": "typo"}
         assert ("за ремонт", "elektronika", 100.0) in calls and ("гелиос", "", 150.0) in calls
         saved = []
-        stats = deals.run(settings, seen, 1000.0, analyze=lambda g: [{"score": 7} for _ in g],
+        stats = deals.run(settings, seen, 1000.0, analyze=lambda g: [{"score": 3 if a.ad_id == "1" else 7} for a in g],
                           save=lambda ad, v: saved.append(ad.ad_id), requests_left=5, batch=2, time_left=60)
-    assert saved == ["3", "5", "1"]  # freshest first
+    assert saved == ["3", "5"]  # freshest first; "1" scored below min_score → evaluated but not saved
     assert stats == {"deals_new": 3, "deals_analyzed": 3}
     assert seen["deal:olx:1"] == 1000.0 and "olx:1" not in seen  # own namespace: the normal finds still see the ad
     assert seen[deals.LAST_RUN_KEY] == 1000.0
