@@ -173,5 +173,76 @@ export const DEFAULTS = {
   "skip_url_parts": [
     "CID339",
     "CID139"
-  ]
+  ],
+  "deals": {
+    "enabled": true,
+    "every_min": 60,
+    "max_ai_per_run": 24,
+    "min_score": 6,
+    "sites": [
+      "olx",
+      "bazar",
+      "alo"
+    ],
+    "groups": {
+      "optics": {
+        "enabled": true,
+        "max_eur": 150,
+        "olx_category": "",
+        "queries": [
+          "гелиос",
+          "helios",
+          "юпитер",
+          "jupiter",
+          "индустар",
+          "зенит",
+          "zenit",
+          "praktica",
+          "carl zeiss jena",
+          "pentacon",
+          "meyer optik",
+          "киев 88",
+          "обектив м42"
+        ]
+      },
+      "repair": {
+        "enabled": true,
+        "max_eur": 100,
+        "olx_category": "elektronika",
+        "sites": [
+          "olx"
+        ],
+        "queries": [
+          "за ремонт",
+          "не работи",
+          "за части"
+        ]
+      },
+      "typo": {
+        "enabled": true,
+        "max_eur": 300,
+        "olx_category": "",
+        "queries": [
+          "tecnics",
+          "tehnics",
+          "pioner",
+          "grundik",
+          "grundic",
+          "marants",
+          "maranz",
+          "nikkon",
+          "olimpus",
+          "kenwod",
+          "yamah",
+          "sansuy",
+          "telefunkun",
+          "polaroyd",
+          "hasselbad",
+          "leika",
+          "rotrink",
+          "zeis"
+        ]
+      }
+    }
+  }
 };
