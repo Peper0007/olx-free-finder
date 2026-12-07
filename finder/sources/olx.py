@@ -12,8 +12,9 @@ from ..common import Ad, clean, get, log, stop_when_seen
 
 BASE = "https://www.olx.bg"
 LIST_URL = BASE + "/podaryavam/?page={page}"
-# cheap ads in a category: price filter in EUR, OLX sorts by last bump (newest first)
-CHEAP_URL = BASE + "/{cat}/?search%5Bfilter_float_price%3Ato%5D={max}&page={page}"
+# cheap ads in a category: price filter in EUR. Category pages are sorted by relevance by default,
+# so ask for the newest first — otherwise the early stop never triggers and old ads come in random order
+CHEAP_URL = BASE + "/{cat}/?search%5Border%5D=created_at%3Adesc&search%5Bfilter_float_price%3Ato%5D={max}&page={page}"
 
 _STATE_RE = re.compile(r"window\.__PRERENDERED_STATE__\s*=\s*(\"(?:[^\"\\]|\\.)*\")", re.S)
 
