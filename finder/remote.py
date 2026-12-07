@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from datetime import datetime, timezone
 
 from .common import Ad, log
@@ -57,6 +58,26 @@ DEFAULTS: dict = {
     "skip_words": None,  # None → built-in list from prefilter.py
     "keep_words": None,
     "skip_url_parts": None,  # None → built-in list (OLX animals/kids categories)
+    # «Сделки»: paid ads worth buying to resell — dashboard tab only, never Telegram (finder/deals.py)
+    "deals": {
+        "enabled": True,
+        "every_min": 60,          # search at most once per this many minutes
+        "max_ai_per_run": 24,     # ads per deals run; Gemini gets only the requests the free/cheap finds left
+        "min_score": 6,           # dashboard: show from this score by default
+        "sites": ["olx", "bazar", "alo"],
+        "groups": {
+            "optics": {"enabled": True, "max_eur": 150, "olx_category": "",
+                       "queries": ["гелиос", "helios", "юпитер", "jupiter", "индустар", "зенит", "zenit", "praktica",
+                                   "carl zeiss jena", "pentacon", "meyer optik", "киев 88", "обектив м42"]},
+            "repair": {"enabled": True, "max_eur": 100, "olx_category": "elektronika", "sites": ["olx"],
+                       # Bazar / Alo can't limit the search to electronics: there it's cars and building services
+                       "queries": ["за ремонт", "не работи", "за части"]},
+            "typo": {"enabled": True, "max_eur": 300, "olx_category": "",
+                     "queries": ["tecnics", "tehnics", "pioner", "grundik", "grundic", "marants", "maranz", "nikkon",
+                                 "olimpus", "kenwod", "yamah", "sansuy", "telefunkun", "polaroyd", "hasselbad", "leika",
+                                 "rotrink", "zeis"]},
+        },
+    },
 }
 
 _db = None
@@ -326,6 +347,47 @@ def save_find(ad: Ad, verdict: dict, sent: bool, run_id: str | None) -> None:
         )
     except Exception as exc:
         log.error("Firestore save_find failed: %s", exc)
+
+
+def save_deal(ad: Ad, verdict: dict, run_id: str | None) -> None:
+    """«Сделки» — their own collection, so they never mix with the free/cheap finds."""
+    db = _client()
+    if db is None:
+        return
+    doc_id = ad.key.replace(":", "_")
+    desc = re.sub(r"^\[группа: [^\]]*\] ?", "", ad.description or "")
+    try:
+        db.collection("deals").document(doc_id).set(
+            {
+                "key": ad.key,
+                "kind": ad.deal,
+                "source": ad.source,
+                "title": ad.title,
+                "url": ad.url,
+                "location": ad.location,
+                "posted": ad.posted,
+                "posted_at": ad.posted_at or None,
+                "delivery": ad.delivery,
+                "photos": ad.photos[:4],
+                "description": desc[:600],
+                "price_eur": float(ad.price or 0),
+                "score": int(verdict.get("score", 0)),
+                "items": str(verdict.get("items", ""))[:500],
+                "why": str(verdict.get("why", ""))[:500],
+                "price_etsy": str(verdict.get("price_etsy", ""))[:60],
+                "price_ebay": str(verdict.get("price_ebay", ""))[:60],
+                "price_conf": str(verdict.get("price_conf", ""))[:20],
+                "query_en": str(verdict.get("query_en", ""))[:100],
+                "etsy_ok": bool(verdict.get("etsy_ok", False)),
+                "era": str(verdict.get("era", ""))[:60],
+                "pickup": str(verdict.get("pickup", ""))[:100],
+                "analyzed_at": _now(),
+                "run_id": run_id,
+            },
+            merge=True,  # keeps the owner's "status"
+        )
+    except Exception as exc:
+        log.error("Firestore save_deal failed: %s", exc)
 
 
 # ---------- quota, liveness, digest ----------
