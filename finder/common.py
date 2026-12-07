@@ -77,6 +77,7 @@ class Ad:
     seller: str = ""       # seller id on the site, if known (used to bundle many ads of one seller into a lot)
     members: list = field(default_factory=list)  # a lot: the separate ads it was built from
     price: float = 0.0     # asking price in EUR; 0 = free («подарявам»)
+    deal: str = ""         # deals search group ("optics" / "repair" / "typo"); empty for free/cheap finds
 
     @property
     def key(self) -> str:
