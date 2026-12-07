@@ -103,3 +103,13 @@ if __name__ == "__main__":
         if name.startswith("test_"):
             fn()
             print("ok", name)
+
+
+def test_paid_parsing_for_deals():
+    # bazar: free-only by default, paid up to max_price on request
+    assert [a.ad_id for a in bazar.parse_listing(BAZAR)] == ["56928821"]
+    paid = bazar.parse_listing(BAZAR, max_price=20000)
+    assert {a.ad_id: a.price for a in paid} == {"56928821": 0.0, "1": 13000.0}
+    assert [a.ad_id for a in bazar.parse_listing(BAZAR, max_price=100)] == ["56928821"]
+    assert bazar.price_eur("15,34 €") == 15.34 and bazar.price_eur("Договаряне") is None
+    assert bazar.price_eur("39,12 лв") == 20.0
