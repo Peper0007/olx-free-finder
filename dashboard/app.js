@@ -27,7 +27,8 @@ const db = getFirestore(app);
 
 let settings = structuredClone(DEFAULTS);
 let finds = [];
-let unsubFinds = null, unsubRuns = null, unsubLimits = null, unsubTaken = null, unsubHits = null;
+let unsubFinds = null, unsubRuns = null, unsubLimits = null, unsubTaken = null, unsubHits = null, unsubDeals = null;
+let deals = [];
 let taken = [];                       // all finds whose status is a folder (taken / gone / spam)
 let latest = [], hitsAll = [];        // latest-N window + every find at/above the threshold
 let todayOnly = false;
@@ -52,7 +53,7 @@ $("#btn-logout").onclick = () => signOut(auth);
 onAuthStateChanged(auth, async (user) => {
   if (!user) {
     $("#login").classList.remove("hidden"); $("#app").classList.add("hidden");
-    unsubFinds?.(); unsubRuns?.(); unsubLimits?.(); unsubTaken?.(); unsubHits?.();
+    unsubFinds?.(); unsubRuns?.(); unsubLimits?.(); unsubTaken?.(); unsubHits?.(); unsubDeals?.();
     return;
   }
   $("#user-email").textContent = user.email;
@@ -68,7 +69,7 @@ onAuthStateChanged(auth, async (user) => {
     toast("Ошибка загрузки настроек: " + (e?.message || e) + " — обнови страницу (Ctrl+F5).", true);
   }
   $("#login").classList.add("hidden"); $("#app").classList.remove("hidden");
-  subscribeFinds(); subscribeRuns(); subscribeLimits(); loadGhToken();
+  subscribeFinds(); subscribeRuns(); subscribeLimits(); subscribeDeals(); loadGhToken();
 });
 
 // ---------- tabs ----------
@@ -129,6 +130,12 @@ function fillForms() {
   setVal("#w-url", (s.skip_url_parts || []).join("\n"));
   setVal("#c-text", s.criteria);
   setVal("#l-rpd", s.gemini_rpd ?? 500);
+  const d = s.deals || {}, g = d.groups || {};
+  setChk("#ds-enabled", d.enabled !== false); setVal("#ds-every", d.every_min ?? 60); setVal("#ds-maxai", d.max_ai_per_run ?? 24);
+  for (const k of ["optics", "repair", "typo"]) {
+    setChk(`#ds-${k}`, g[k]?.enabled !== false); setVal(`#ds-${k}-max`, g[k]?.max_eur ?? ""); setVal(`#ds-${k}-q`, (g[k]?.queries || []).join("\n"));
+  }
+  setVal("#d-score", d.min_score ?? 6); if ($("#d-score-val")) $("#d-score-val").textContent = d.min_score ?? 6;
   setVal("#f-score", s.min_score); if ($("#f-score-val")) $("#f-score-val").textContent = s.min_score;
   renderBotState();
 }
@@ -167,6 +174,14 @@ async function save(part) {
         alo: { enabled: $("#s-alo").checked, queries: lines($("#s-alo-q").value) },
       },
     };
+  } else if (part === "deals") {
+    const g = structuredClone(settings.deals?.groups || DEFAULTS.deals.groups);
+    for (const k of ["optics", "repair", "typo"]) {
+      g[k] = { ...(g[k] || {}), enabled: $(`#ds-${k}`).checked, max_eur: Math.max(1, +$(`#ds-${k}-max`).value || g[k]?.max_eur || 100),
+               queries: lines($(`#ds-${k}-q`).value) };
+    }
+    patch = { deals: { enabled: $("#ds-enabled").checked, every_min: Math.max(20, Math.min(1440, +$("#ds-every").value || 60)),
+                       max_ai_per_run: Math.max(0, Math.min(200, +$("#ds-maxai").value || 0)), groups: g } };
   } else if (part === "limits") {
     patch = { gemini_rpd: Math.max(1, +$("#l-rpd").value || 500) };
   } else if (part === "filters") {
@@ -430,6 +445,71 @@ async function onCardClick(e) {
 }
 $("#finds").addEventListener("click", onCardClick);
 for (const cfg of Object.values(FOLDERS)) $(`#${cfg.tab}`).addEventListener("click", onCardClick);
+
+// ---------- deals («Сделки»: paid ads worth buying, dashboard only) ----------
+const DEAL_KIND = { optics: "📷 оптика", repair: "🔧 за ремонт", typo: "✏️ опечатка" };
+const DEAL_STATUS = { new: "новое", interesting: "интересно", bought: "купил", skip: "мимо" };
+function subscribeDeals() {
+  unsubDeals?.();
+  const q = query(collection(db, "deals"), orderBy("analyzed_at", "desc"), limit(+$("#d-limit").value));
+  unsubDeals = onSnapshot(q, (snap) => {
+    deals = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    renderDeals();
+  }, (e) => toast("Ошибка загрузки сделок: " + e.message, true));
+}
+$("#d-limit").onchange = subscribeDeals;
+["#d-score", "#d-kind", "#d-source", "#d-status", "#d-search"].forEach((s) => ($(s).oninput = () => {
+  $("#d-score-val").textContent = $("#d-score").value; renderDeals();
+}));
+
+function renderDeals() {
+  const minS = +$("#d-score").value, kind = $("#d-kind").value, src = $("#d-source").value, st = $("#d-status").value;
+  const q = $("#d-search").value.trim().toLowerCase();
+  const list = deals.filter((f) => (f.score ?? 0) >= minS && (!kind || f.kind === kind) && (!src || f.source === src) &&
+    (st ? (f.status || "new") === st : f.status !== "skip") &&
+    (!q || `${f.title} ${f.items} ${f.description || ""} ${f.query_en || ""}`.toLowerCase().includes(q)));
+  const good = deals.filter((f) => (f.score ?? 0) >= (settings.deals?.min_score ?? 6));
+  const today = new Date().toDateString();
+  $("#deal-stats").innerHTML =
+    `<div><b>${deals.length}</b><span>оценено (последние)</span></div>` +
+    `<div><b>${good.length}</b><span>выгодных ≥ ${settings.deals?.min_score ?? 6}</span></div>` +
+    `<div><b>${deals.filter((f) => f.analyzed_at?.toDate?.().toDateString() === today).length}</b><span>оценено сегодня</span></div>` +
+    Object.entries(DEAL_KIND).map(([k, t]) => `<div><b>${good.filter((f) => f.kind === k).length}</b><span>${t}</span></div>`).join("");
+  $("#deals-empty").classList.toggle("hidden", list.length > 0);
+  $("#deals").innerHTML = list.map(dealHTML).join("");
+}
+
+function dealHTML(f) {
+  return `
+    <article class="find ${f.status === "skip" ? "dim" : ""}">
+      <a class="ph" href="${esc(f.url)}" target="_blank" rel="noopener">
+        ${f.photos?.[0] ? `<img loading="lazy" referrerpolicy="no-referrer" src="${esc(f.photos[0])}" alt="">` : `<div class="nophoto">нет фото</div>`}
+        <span class="score ${scoreClass(f.score)}">${f.score}/10</span>
+      </a>
+      <div class="body">
+        <span class="kind">${DEAL_KIND[f.kind] || esc(f.kind)}</span>
+        <a class="title" href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.title)}</a>
+        <p class="buy">🛒 Купить за <b>${esc(f.price_eur)} €</b></p>
+        <p class="price">💰 Продать: Etsy <b>${esc(f.price_etsy || "—")}</b> · eBay <b>${esc(f.price_ebay || "—")}</b>${f.price_conf && f.price_conf !== "высокая" ? ` <span class="conf ${f.price_conf === "низкая" ? "low" : ""}">· ${esc(f.price_conf)} уверенность</span>` : ""}</p>
+        ${f.items ? `<p>🔎 ${esc(f.items)}</p>` : ""}
+        ${f.why ? `<p class="muted">💡 ${esc(f.why)}</p>` : ""}
+        ${f.era ? `<p class="meta">🕰 ${esc(f.era)}</p>` : ""}
+        <p class="checks">🔍 ${priceLinks(f.query_en || f.title)}${f.query_en ? ` <span class="muted small">«${esc(f.query_en)}»</span>` : ""}</p>
+        <p class="meta">🚚 ${esc(f.pickup || "—")}</p>
+        <p class="meta">📍 ${esc(f.location || "?")} · ${SOURCE_NAMES[f.source] || f.source}</p>
+        <p class="meta">🕐 ${f.posted_at ? "опубликовано " + ago(f.posted_at * 1000) + " · " : ""}оценено ${fmtDate(f.analyzed_at)}</p>
+        <div class="status">
+          ${Object.entries(DEAL_STATUS).map(([k, v]) => `<button data-deal="${esc(f.id)}" data-dst="${k}" class="${(f.status || "new") === k ? "on" : ""}">${v}</button>`).join("")}
+        </div>
+      </div>
+    </article>`;
+}
+$("#deals").addEventListener("click", async (e) => {
+  const b = e.target.closest("button[data-dst]");
+  if (!b) return;
+  try { await updateDoc(doc(db, "deals", b.dataset.deal), { status: b.dataset.dst, status_at: new Date() }); }
+  catch (err) { toast("Не удалось сменить статус: " + err.message, true); }
+});
 
 // ---------- runs ----------
 const STATUS_RUN = { running: "⏳ идёт", ok: "✔ ок", failed: "✖ ошибка" };
