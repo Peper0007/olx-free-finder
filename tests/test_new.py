@@ -126,6 +126,7 @@ def test_full_run():
     settings = json.loads(json.dumps(remote.DEFAULTS))
     settings.update(ai_batch=2, sources={**settings["sources"], "bazar": {"enabled": False}, "alo": {"enabled": False},
                                          "olx_cheap": {"enabled": False}})
+    settings["deals"]["enabled"] = False  # the deals search has its own test
     batches, tg, saved, marked = [], [], [], []
 
     def fake_batch(group, **kw):
@@ -267,3 +268,79 @@ def test_expected_runs_left_uses_real_pace():
          mock.patch.object(remote, "runs_since", lambda ts: [{}] * 9):  # every 20 min
         full = main.expected_runs_left(now, s)
     assert rare == 5 and full == main.runs_left_today(now, settings=s), (rare, full)
+
+
+def test_deals_collect_and_run():
+    """«Сделки»: typo filter, services dropped, free ads left to the normal finds, own seen marks, no Telegram."""
+    from finder import deals, remote
+    settings = json.loads(json.dumps(remote.DEFAULTS))
+    settings["deals"]["groups"] = {
+        "optics": {"enabled": True, "max_eur": 150, "queries": ["гелиос"]},
+        "repair": {"enabled": True, "max_eur": 100, "olx_category": "elektronika", "queries": ["за ремонт"]},
+        "typo": {"enabled": True, "max_eur": 300, "queries": ["pioner"]},
+    }
+    settings["deals"]["sites"] = ["olx"]
+    pages = {
+        "гелиос": [Ad("olx", "1", "Обектив Гелиос 44-2", "u1", price=20, posted_at=10),
+                   Ad("olx", "2", "Гелиос безплатно", "u2", price=0)],
+        "за ремонт": [Ad("olx", "3", "Усилвател Technics за ремонт", "u3", price=30, posted_at=30),
+                      Ad("olx", "4", "Ремонт на телевизори", "u4", price=20)],
+        "pioner": [Ad("olx", "5", "Ресийвър Pioner SX-550", "u5", price=40, posted_at=20),
+                   Ad("olx", "6", "Pioneer SX-550", "u6", price=40)],
+    }
+    calls = []
+
+    def fake_olx(q, category, max_eur):
+        calls.append((q, category, max_eur))
+        return [Ad(a.source, a.ad_id, a.title, a.url, price=a.price, posted_at=a.posted_at) for a in pages[q]]
+    seen = {"deal:olx:9": 1}
+    with mock.patch.dict(deals.SITES, {"olx": fake_olx}):
+        got = deals.collect(settings, seen)
+        assert sorted(a.ad_id for a in got) == ["1", "3", "5"], [a.ad_id for a in got]
+        assert {a.ad_id: a.deal for a in got} == {"1": "optics", "3": "repair", "5": "typo"}
+        assert ("за ремонт", "elektronika", 100.0) in calls and ("гелиос", "", 150.0) in calls
+        saved = []
+        stats = deals.run(settings, seen, 1000.0, analyze=lambda g: [{"score": 7} for _ in g],
+                          save=lambda ad, v: saved.append(ad.ad_id), requests_left=5, batch=2, time_left=60)
+    assert saved == ["3", "5", "1"]  # freshest first
+    assert stats == {"deals_new": 3, "deals_analyzed": 3}
+    assert seen["deal:olx:1"] == 1000.0 and "olx:1" not in seen  # own namespace: the normal finds still see the ad
+    assert seen[deals.LAST_RUN_KEY] == 1000.0
+    assert not deals.due(settings, seen, 1000.0 + 600) and deals.due(settings, seen, 1000.0 + 3600)
+    # no Gemini requests left → nothing analyzed, nothing marked seen (retried next time)
+    seen2 = {}
+    with mock.patch.dict(deals.SITES, {"olx": fake_olx}):
+        stats = deals.run(settings, seen2, 1.0, analyze=lambda g: 1 / 0, save=lambda ad, v: None,
+                          requests_left=0, batch=2, time_left=60)
+    assert stats["deals_analyzed"] == 0 and not any(k.startswith("deal:") for k in seen2)
+
+
+def test_deals_in_full_run_dashboard_only():
+    """A due deals search runs after the finds, saves to «deals» and never sends to Telegram."""
+    import main
+    from finder import deals, digest, remote, state, telegram
+    settings = json.loads(json.dumps(remote.DEFAULTS))
+    settings.update(sources={**settings["sources"], "bazar": {"enabled": False}, "alo": {"enabled": False},
+                             "olx_cheap": {"enabled": False}})
+    settings["deals"]["sites"] = ["olx"]
+    settings["deals"]["groups"] = {"optics": {"enabled": True, "max_eur": 150, "queries": ["гелиос"]}}
+    deal_saved, tg = [], []
+    with mock.patch.object(remote, "load_settings", lambda: settings), \
+         mock.patch.object(remote, "start_run", lambda t: "r1"), mock.patch.object(remote, "finish_run", lambda *a: None), \
+         mock.patch.object(remote, "load_blocked", lambda: (set(), set(), set())), \
+         mock.patch.object(remote, "load_feedback_examples", lambda: ""), \
+         mock.patch.object(remote, "gemini_used_today", lambda exclude_run=None: 0), \
+         mock.patch.object(remote, "save_find", lambda *a, **k: None), mock.patch.object(remote, "progress", lambda *a, **k: None), \
+         mock.patch.object(remote, "save_deal", lambda ad, v, run_id: deal_saved.append((ad.ad_id, v["score"]))), \
+         mock.patch.object(remote, "load_open_finds", lambda s: []), \
+         mock.patch.object(main.olx, "fetch", lambda pages, seen: []), \
+         mock.patch.dict(deals.SITES, {"olx": lambda q, c, m: [Ad("olx", "7", "Гелиос 44-2", "u7", price=15)]}), \
+         mock.patch.object(main.ai, "analyze_batch", lambda group, **kw: [{"score": 9} for _ in group]), \
+         mock.patch.object(telegram, "send_ad", lambda *a, **k: tg.append(a)), \
+         mock.patch.object(telegram, "send_text", lambda *a, **k: None), \
+         mock.patch.object(digest, "maybe_send", lambda *a: None), \
+         mock.patch.object(state, "load", lambda: {"x": 1}), mock.patch.object(state, "save", lambda s: None), \
+         mock.patch.object(main.time, "sleep", lambda s: None), \
+         mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": "schedule"}):
+        main.run(dry_run=False)
+    assert deal_saved == [("7", 9)] and tg == []
