@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Free Finder — дашборд</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 20'%3E%3Crect width='30' height='20' fill='%23d62612'/%3E%3Crect width='30' height='13.34' fill='%2300966e'/%3E%3Crect width='30' height='6.67' fill='%23fff'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="style.css?v=18">
+  <link rel="stylesheet" href="style.css?v=19">
 </head>
 <body>
   <!-- Login -->
@@ -35,6 +35,7 @@
       <button data-tab="taken">Забранные</button>
       <button data-tab="gone">Забранные другими</button>
       <button data-tab="spam">Спам</button>
+      <button data-tab="deals">Сделки</button>
       <button data-tab="settings">Настройки</button>
       <button data-tab="filters">Фильтры слов</button>
       <button data-tab="criteria">Критерии ИИ</button>
@@ -101,6 +102,61 @@
         <p class="muted small">Ненастоящие объявления (обман, приманка, «бесплатно», а на деле продажа). Помечается только само объявление, не вся категория.</p>
         <div id="spam" class="grid folder-grid"></div>
         <p id="spam-empty" class="muted hidden"></p>
+      </section>
+
+      <!-- DEALS -->
+      <section id="tab-deals" class="tab hidden">
+        <p class="muted small">Платные объявления, которые выгодно купить и перепродать: советская оптика, техника «за ремонт» и бренды с опечатками в названии.
+          Бот ищет их раз в час на OLX, Bazar и Alo, оценивает выгоду (цена продажи минус покупка, комиссии и доставка) и складывает только сюда —
+          в Telegram и «Находки» они не попадают. ИИ на них тратит только запросы, оставшиеся после бесплатных находок.</p>
+        <div class="stats" id="deal-stats"></div>
+        <div class="toolbar">
+          <label>Оценка от <input id="d-score" type="range" min="0" max="10" value="6"> <b id="d-score-val">6</b></label>
+          <label>Группа
+            <select id="d-kind"><option value="">все</option><option value="optics">оптика</option><option value="repair">за ремонт</option><option value="typo">опечатки</option></select>
+          </label>
+          <label>Сайт
+            <select id="d-source"><option value="">все</option><option value="olx">OLX</option><option value="bazar">Bazar</option><option value="alo">Alo</option></select>
+          </label>
+          <label>Статус
+            <select id="d-status"><option value="">все, кроме «мимо»</option><option value="new">новые</option><option value="interesting">интересно</option>
+              <option value="bought">купил</option><option value="skip">мимо</option></select>
+          </label>
+          <input id="d-search" type="search" placeholder="Поиск по названию…">
+          <label>Показать
+            <select id="d-limit"><option>100</option><option selected>300</option><option>1000</option></select>
+          </label>
+        </div>
+        <div id="deals" class="grid"></div>
+        <p id="deals-empty" class="muted hidden">Пока пусто. Бот ищет сделки раз в час — первые появятся после ближайшего поиска.</p>
+
+        <details class="card deal-settings">
+          <summary><b>Настройки поиска сделок</b></summary>
+          <label class="switch"><input id="ds-enabled" type="checkbox"> Искать сделки</label>
+          <label>Как часто искать, минут <input id="ds-every" type="number" min="20" max="1440" step="10">
+            <span class="hint">Каждый поиск — несколько десятков запросов к сайтам, поэтому реже, чем бесплатные (раз в 20 минут).</span></label>
+          <label>Объявлений на ИИ за поиск <input id="ds-maxai" type="number" min="0" max="200"></label>
+          <div class="cards">
+            <div class="card">
+              <label class="switch"><input id="ds-optics" type="checkbox"> <b>Оптика</b> — объективы и плёночные камеры</label>
+              <label>Цена до, € <input id="ds-optics-max" type="number" min="1"></label>
+              <label>Запросы (по одному в строке) <textarea id="ds-optics-q" rows="7"></textarea></label>
+            </div>
+            <div class="card">
+              <label class="switch"><input id="ds-repair" type="checkbox"> <b>За ремонт</b> — электроника «не работи / за части»</label>
+              <label>Цена до, € <input id="ds-repair-max" type="number" min="1"></label>
+              <label>Запросы (по одному в строке) <textarea id="ds-repair-q" rows="4"></textarea>
+                <span class="hint">Только на OLX и только в разделе «Електроника»: на Bazar и Alo такой поиск приносит авто и строительные услуги.</span></label>
+            </div>
+            <div class="card">
+              <label class="switch"><input id="ds-typo" type="checkbox"> <b>Опечатки</b> — бренды, написанные с ошибкой</label>
+              <label>Цена до, € <input id="ds-typo-max" type="number" min="1"></label>
+              <label>Опечатки (по одной в строке) <textarea id="ds-typo-q" rows="7"></textarea>
+                <span class="hint">OLX ищет «примерно» и подмешивает правильное написание — бот оставляет только объявления, где ошибка действительно есть в тексте.</span></label>
+            </div>
+          </div>
+          <button class="btn primary save" data-save="deals">Сохранить настройки сделок</button>
+        </details>
       </section>
 
       <!-- SETTINGS -->
@@ -251,6 +307,6 @@
     </main>
   </div>
 
-  <script type="module" src="app.js?v=24"></script>
+  <script type="module" src="app.js?v=25"></script>
 </body>
 </html>
