@@ -132,7 +132,7 @@ function fillForms() {
   setVal("#l-rpd", s.gemini_rpd ?? 500);
   const d = s.deals || {}, g = d.groups || {};
   setChk("#ds-enabled", d.enabled !== false); setVal("#ds-every", d.every_min ?? 60); setVal("#ds-maxai", d.max_ai_per_run ?? 24);
-  for (const k of ["optics", "repair", "typo"]) {
+  for (const k of ["optics", "repair", "typo", "soc"]) {
     setChk(`#ds-${k}`, g[k]?.enabled !== false); setVal(`#ds-${k}-max`, g[k]?.max_eur ?? ""); setVal(`#ds-${k}-q`, (g[k]?.queries || []).join("\n"));
   }
   setVal("#d-score", d.min_score ?? 6); if ($("#d-score-val")) $("#d-score-val").textContent = d.min_score ?? 6;
@@ -176,7 +176,7 @@ async function save(part) {
     };
   } else if (part === "deals") {
     const g = structuredClone(settings.deals?.groups || DEFAULTS.deals.groups);
-    for (const k of ["optics", "repair", "typo"]) {
+    for (const k of ["optics", "repair", "typo", "soc"]) {
       g[k] = { ...(g[k] || {}), enabled: $(`#ds-${k}`).checked, max_eur: Math.max(1, +$(`#ds-${k}-max`).value || g[k]?.max_eur || 100),
                queries: lines($(`#ds-${k}-q`).value) };
     }
@@ -447,7 +447,7 @@ $("#finds").addEventListener("click", onCardClick);
 for (const cfg of Object.values(FOLDERS)) $(`#${cfg.tab}`).addEventListener("click", onCardClick);
 
 // ---------- deals («Сделки»: paid ads worth buying, dashboard only) ----------
-const DEAL_KIND = { optics: "📷 оптика", repair: "🔧 за ремонт", typo: "✏️ опечатка" };
+const DEAL_KIND = { optics: "📷 оптика", repair: "🔧 за ремонт", typo: "✏️ опечатка", soc: "☭ соц-ретро" };
 const DEAL_STATUS = { new: "новое", interesting: "интересно", bought: "купил", skip: "мимо" };
 function subscribeDeals() {
   unsubDeals?.();
