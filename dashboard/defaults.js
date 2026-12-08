@@ -242,6 +242,14 @@ export const DEFAULTS = {
           "rotrink",
           "zeis"
         ]
+      },
+      "soc": {
+        "enabled": true,
+        "max_eur": 30,
+        "olx_category": "",
+        "queries": [
+          "социализъм"
+        ]
       }
     }
   }
