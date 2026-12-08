@@ -113,7 +113,7 @@
         <div class="toolbar">
           <label>Оценка от <input id="d-score" type="range" min="0" max="10" value="6"> <b id="d-score-val">6</b></label>
           <label>Группа
-            <select id="d-kind"><option value="">все</option><option value="optics">оптика</option><option value="repair">за ремонт</option><option value="typo">опечатки</option></select>
+            <select id="d-kind"><option value="">все</option><option value="optics">оптика</option><option value="repair">за ремонт</option><option value="typo">опечатки</option><option value="soc">соц-ретро</option></select>
           </label>
           <label>Сайт
             <select id="d-source"><option value="">все</option><option value="olx">OLX</option><option value="bazar">Bazar</option><option value="alo">Alo</option></select>
@@ -153,6 +153,11 @@
               <label>Цена до, € <input id="ds-typo-max" type="number" min="1"></label>
               <label>Опечатки (по одной в строке) <textarea id="ds-typo-q" rows="7"></textarea>
                 <span class="hint">OLX ищет «примерно» и подмешивает правильное написание — бот оставляет только объявления, где ошибка действительно есть в тексте.</span></label>
+            </div>
+            <div class="card">
+              <label class="switch"><input id="ds-soc" type="checkbox"> <b>Соц-ретро</b> — вещи времён социализма</label>
+              <label>Цена до, € <input id="ds-soc-max" type="number" min="1"></label>
+              <label>Запросы (по одному в строке) <textarea id="ds-soc-q" rows="4"></textarea></label>
             </div>
           </div>
           <button class="btn primary save" data-save="deals">Сохранить настройки сделок</button>
@@ -307,6 +312,6 @@
     </main>
   </div>
 
-  <script type="module" src="app.js?v=25"></script>
+  <script type="module" src="app.js?v=26"></script>
 </body>
 </html>
