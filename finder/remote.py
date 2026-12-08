@@ -76,6 +76,8 @@ DEFAULTS: dict = {
                      "queries": ["tecnics", "tehnics", "pioner", "grundik", "grundic", "marants", "maranz", "nikkon",
                                  "olimpus", "kenwod", "yamah", "sansuy", "telefunkun", "polaroyd", "hasselbad", "leika",
                                  "rotrink", "zeis"]},
+            "soc": {"enabled": True, "max_eur": 30, "olx_category": "",
+                    "queries": ["социализъм"]},
         },
     },
 }
