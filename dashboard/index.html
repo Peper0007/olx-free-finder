@@ -134,7 +134,7 @@
           <summary><b>Настройки поиска сделок</b></summary>
           <label class="switch"><input id="ds-enabled" type="checkbox"> Искать сделки</label>
           <label>Как часто искать, минут <input id="ds-every" type="number" min="20" max="1440" step="10">
-            <span class="hint">Каждый поиск — несколько десятков запросов к сайтам, поэтому реже, чем бесплатные (раз в 10 минут).</span></label>
+            <span class="hint">Каждый поиск — несколько десятков запросов к сайтам, поэтому реже, чем бесплатные (раз в 20 минут).</span></label>
           <label>Объявлений на ИИ за поиск <input id="ds-maxai" type="number" min="0" max="200"></label>
           <div class="cards">
             <div class="card">
@@ -179,7 +179,7 @@
             </label>
             <label>Сколько объявлений отдавать ИИ за запуск
               <input id="s-maxai" type="number" min="1" max="400">
-              <span class="hint">Верхняя граница. Проверка идёт каждые 10 минут, и бот сам делит дневной лимит Gemini (500 запросов) поровну на оставшиеся до сброса запуски.</span>
+              <span class="hint">Верхняя граница. Проверка идёт каждые 20 минут, и бот сам делит дневной лимит Gemini (500 запросов) поровну на оставшиеся до сброса запуски.</span>
             </label>
             <label>Объявлений в одном запросе к ИИ
               <input id="s-batch" type="number" min="1" max="6">
