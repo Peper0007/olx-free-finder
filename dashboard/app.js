@@ -594,7 +594,7 @@ $("#btn-run").onclick = async () => {
 
 // ---------- limits ----------
 const PT = "America/Los_Angeles";              // Gemini daily quotas reset at midnight Pacific time
-const CRON_UTC_HOURS = [...Array(24).keys()], CRON_MINS = [7, 27, 47]; // every 20 min — must match .github/workflows/finder.yml
+const CRON_UTC_HOURS = [...Array(24).keys()], CRON_MINS = [7, 17, 27, 37, 47, 57]; // every 10 min — must match .github/workflows/finder.yml
 const LOCAL_TZ = "Europe/Sofia";                    // night pause hours are local — must match LOCAL_TZ in main.py
 function isNight(t) {
   const n = settings.night || {};
@@ -669,7 +669,7 @@ function renderLimits() {
   const lastDone = today.find((r) => r.status !== "running");
   const exhausted = !!lastDone && (lastDone.errors || []).some((x) => /лимит Gemini/i.test(x));
   const left = exhausted ? 0 : Math.max(0, rpd - used);
-  // The bot spreads what's left of the day's quota evenly over the remaining scheduled runs (every 20 min)
+  // The bot spreads what's left of the day's quota evenly over the remaining scheduled runs (every 10 min)
   // (a manual run takes the same share), so the evening still has quota for fresh ads.
   const sched = scheduledBetween(now, nextReset);
   const batch = +settings.ai_batch || 4;
