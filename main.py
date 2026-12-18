@@ -67,7 +67,7 @@ def collect(settings: dict, seen: dict, report=lambda **kw: None) -> tuple[list[
     return list(unique.values()), counts, failed
 
 
-RUN_MINUTES = (7,17,27,37,47,57,)  # scheduled runs every 10 min — must match the cron line in .github/workflows/finder.yml
+RUN_MINUTES = (7,27,47,)  # scheduled runs every 20 min — must match the cron line in .github/workflows/finder.yml
 
 
 def make_lots(ads: list[Ad], min_size: int = 3, max_items: int = 30) -> list[Ad]:
@@ -287,8 +287,8 @@ def run(dry_run: bool) -> int:
         report(force=True, phase="filter", collected=len(ads), new=len(new), junk=junk + far, duplicates=dups,
                candidates=len(candidates), todo=len(todo))
 
-        # stop analyzing before the next run (every 10 min) and well before GitHub kills the job at 30 min
-        budget = float(os.environ.get("RUN_BUDGET_MIN", "9")) * 60
+        # GitHub kills the job at 30 min; stop analyzing in time to save results and seen.json cleanly
+        budget = float(os.environ.get("RUN_BUDGET_MIN", "22")) * 60
         stop = threading.Event()
         hint = geo.home_hint(home)
 
