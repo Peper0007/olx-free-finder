@@ -2,9 +2,9 @@ name: Free stuff finder
 
 on:
   schedule:
-    # каждые 10 минут: в :07, :17, :27, :37, :47, :57 (не в :00 — в начале часа GitHub чаще пропускает запуски).
+    # каждые 20 минут: в :07, :27, :47 (не в :00 — в начале часа GitHub чаще пропускает запуски).
     # Минуты должны совпадать с RUN_MINUTES в main.py и CRON_MINS в dashboard/app.js.
-    - cron: "7,17,27,37,47,57 * * * *"
+    - cron: "7,27,47 * * * *"
   workflow_dispatch:
     inputs:
       mode:
