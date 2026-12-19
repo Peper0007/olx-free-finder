@@ -282,7 +282,8 @@ function renderFinds() {
   const q = $("#f-search").value.trim().toLowerCase();
   const paid = $("#f-paid").value, area = $("#f-area").value;
   const list = finds.filter((f) => !(f.status in FOLDERS) &&
-    (!paid || (paid === "paid" ? (f.price_eur || 0) > 0 : !(f.price_eur > 0))) &&
+    (!paid || (paid.startsWith("paid") ? (f.price_eur || 0) > 0 && (paid === "paid" || f.price_eur <= +paid.slice(4))
+                                       : !(f.price_eur > 0))) &&
     (!area || (area === "near" ? isNear(f) : area === "reach" ? isNear(f) || ships(f) : true)) &&
     (f.score ?? 0) >= minS && (!todayOnly || f.analyzed_at?.toDate?.().toDateString() === new Date().toDateString()) && (!src || f.source === src) && (!plat || (plat === "etsy" ? f.etsy_ok === true : f.etsy_ok === false)) && (!st || (f.status || "new") === st) &&
     (!q || `${f.title} ${f.location} ${f.items} ${f.description || ""} ${f.query_en || ""}`.toLowerCase().includes(q)));

@@ -3,13 +3,14 @@ export const DEFAULTS = {
   "paused": false,
   "telegram_enabled": true,
   "min_score": 6,
-  "paid_min_score": 8,
+  "paid_telegram": false,
+  "paid_min_score": 6,
   "paid_check": {
     "enabled": true,
     "ratio": 3,
     "min_profit_eur": 15,
     "fees": 0.15,
-    "send_unchecked": true
+    "unchecked_min_score": 8
   },
   "max_ai_per_run": 100,
   "learn_from_marks": true,
@@ -69,7 +70,7 @@ export const DEFAULTS = {
       "pages": 3,
       "categories": [
         "antiki-i-kolektsii",
-        "sport-knigi-hobi/muzika"
+        "sport-knigi-hobi/knigi-kantselarski-materiali"
       ]
     },
     "bazar": {

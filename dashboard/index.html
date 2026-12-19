@@ -62,7 +62,7 @@
             </select>
           </label>
           <label>Цена
-            <select id="f-paid"><option value="">все</option><option value="free">бесплатные</option><option value="paid">платные (дешёвые)</option></select>
+            <select id="f-paid"><option value="">все</option><option value="free">бесплатные</option><option value="paid">платные (все)</option><option value="paid5">платные до 5 €</option><option value="paid10">платные до 10 €</option><option value="paid15">платные до 15 €</option></select>
           </label>
           <label>Где
             <select id="f-area"><option value="">везде</option><option value="near">рядом с домом</option><option value="reach">рядом или отправят</option></select>
@@ -255,7 +255,7 @@
             <h3>Дешёвое на OLX (не только бесплатное)</h3>
             <label class="switch"><input id="s-cheap" type="checkbox"> Смотреть платные объявления до указанной цены</label>
             <label>Цена до, € <input id="s-cheap-max" type="number" min="0.5" step="0.5"></label>
-            <label>В Telegram — платные от оценки <input id="s-paid-min" type="number" min="0" max="11"><span class="hint">Дешёвые платные вещи ИИ оценивает высоко чаще, поэтому в канал идут только самые сильные. В дашборде видны все (фильтр «Цена»).</span></label>
+            <label>В Telegram — платные от оценки <input id="s-paid-min" type="number" min="0" max="11"><span class="hint">Сейчас платные в Telegram не отправляются совсем — только в дашборд (фильтр «Цена»: до 5 / 10 / 15 €).</span></label>
             <label>Страниц на категорию <input id="s-cheap-pages" type="number" min="1" max="25"><span class="hint">40 объявлений на странице, самые свежие сверху.</span></label>
             <label>Категории OLX (часть ссылки, по одной в строке)
               <textarea id="s-cheap-cats" rows="3"></textarea>
