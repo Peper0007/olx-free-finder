@@ -36,6 +36,9 @@ DEFAULTS: dict = {
     "model": "gemini-3.5-flash-lite",
     "fallback_models": ["gemini-3.1-flash-lite", "gemini-flash-latest"],  # tried when the main one is overloaded
     "criteria": DEFAULT_CRITERIA,
+    # mixed lots («старини», many different things) that the light model scored 3–5 get a second look
+    # by a stronger model with 6 photos (finder/ai.py analyze_batch)
+    "lot_recheck": {"enabled": True, "model": "gemini-flash-latest", "photos": 6, "min_score": 3},
     "ai_batch": 4,              # ads per Gemini request (the daily quota counts requests, not ads)
     "gemini_rpd": 500,          # Gemini daily request limit; the bot spreads it over the day's runs
     "check_alive": True,        # re-check open finds and move removed ads to «Забранные другими»
@@ -340,6 +343,7 @@ def save_find(ad: Ad, verdict: dict, sent: bool, run_id: str | None) -> None:
                 "query_en": str(verdict.get("query_en", ""))[:100],
                 "etsy_ok": bool(verdict.get("etsy_ok", False)),
                 "era": str(verdict.get("era", ""))[:60],
+                "rechecked": str(verdict.get("rechecked", ""))[:80],
                 "posted_at": ad.posted_at or None,
                 "price_eur": float(ad.price or 0),
                 "fingerprint": fingerprint(ad),
@@ -389,6 +393,7 @@ def save_deal(ad: Ad, verdict: dict, run_id: str | None) -> None:
                 "query_en": str(verdict.get("query_en", ""))[:100],
                 "etsy_ok": bool(verdict.get("etsy_ok", False)),
                 "era": str(verdict.get("era", ""))[:60],
+                "rechecked": str(verdict.get("rechecked", ""))[:80],
                 "pickup": str(verdict.get("pickup", ""))[:100],
                 "ends_at": float(ad.ends_at) if ad.ends_at else None,
                 "lot_type": ad.lot_type,

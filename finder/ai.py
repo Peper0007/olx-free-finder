@@ -35,6 +35,13 @@ PROMPT_HEAD = """Ты — опытный перекупщик винтажа и�
 - «золото», «антиквариат» и т. п. за 1 € или бесплатно — почти всегда подделка или приманка: так и пиши в why и снижай оценку;
 - если не можешь опознать модель/клеймо — цена «на глаз», ставь price_conf "низкая".
 
+СБОРНЫЕ ЛОТЫ («старини», «разни неща», чердак/гараж — много РАЗНЫХ вещей на одном фото):
+- не оценивай кучу целиком как «солянку»: найди 2–3 САМЫЕ ценные вещи (часы, лампы, медь, радио, фото-/аудиотехника,
+  фарфор, иконы…), назови их в items и считай score и цену по ним — остальное просто бонус;
+- владелец может купить только эти вещи, поэтому тяжёлый хлам рядом (котлы, тиски, мебель) оценку не снижает;
+- расстояние — не минус, если ценные вещи лёгкие и их можно отправить курьером (Еконт/Спиди ≈ 5–7 €);
+- цена 1 € или 0 € у такого лота обычно условная («по договаряне») — оценивай, сколько стоят сами вещи.
+
 """
 
 PROMPT_AD = """
@@ -61,6 +68,7 @@ PROMPT_TAIL = """
   "era": "примерный возраст/эпоха вещи по-русски, например '1970-е, СССР' или 'современная'",
   "price_conf": "уверенность в цене: 'высокая' (знаю модель и цены продаж), 'средняя' или 'низкая' (догадка)",
   "query_en": "короткий поисковый запрос НА АНГЛИЙСКОМ для поиска проданных аналогов на eBay: бренд, модель, тип, эпоха — 2–6 слов (например 'Rotring Isograph 0.20 pen', 'Soviet porcelain figurine LFZ')",
+  "mixed": true или false — это сборный лот из многих (5+) РАЗНЫХ вещей на фото,
   "pickup": "легко ли забрать: 'отправит курьером' / 'только лично' / 'неизвестно'",
   "hidden_price": "ТОЛЬКО если объявление выставлено как бесплатное, но в заголовке или описании продавец всё же просит деньги («цена …», «за … отдам», «символично …», «торг») — эта сумма строкой с валютой, например '20 €' или '20 лв'. Цена нового товара в магазине, «за шоколадку», обмен и оплата доставки — НЕ считаются. Иначе пустая строка"
 }}]
@@ -119,16 +127,48 @@ def _clean(data: dict) -> dict:
     ok = data.get("etsy_ok")
     data["etsy_ok"] = ok if isinstance(ok, bool) else str(ok).strip().lower() in ("true", "yes", "да", "1")
     data["era"] = str(data.get("era") or "").strip()[:60]
+    mixed = data.get("mixed")
+    data["mixed"] = mixed if isinstance(mixed, bool) else str(mixed).strip().lower() in ("true", "yes", "да", "1")
     conf = str(data.get("price_conf") or "").lower()
     data["price_conf"] = "высокая" if "выс" in conf else "низкая" if "низ" in conf else "средняя"
     data["price"] = f"Etsy {pe} · eBay {pb}"
     return data
 
 
-def analyze_batch(ads: list[Ad], *, model: str | None = None, criteria: str | None = None,
+def analyze_batch(ads: list[Ad], *, recheck: dict | None = None, **kw) -> list[dict | None]:
+    """One Gemini request for several ads. Returns a verdict (or None = retry next run) per ad.
+
+    `recheck` = {"model": ..., "photos": 6, "min_score": 3, "below": 6}: a mixed lot (many different things on
+    one photo, verdict "mixed") that the light model scored between min_score and below is looked at again,
+    alone, by the stronger model with more photos — the light model with 3 small photos misses the good items
+    in such heaps (a cuckoo clock and copper among 30 things scored 4/10)."""
+    out = _analyze_once(ads, **kw)
+    if not recheck or not recheck.get("model"):
+        return out
+    lo, hi = int(recheck.get("min_score", 3)), int(recheck.get("below", 6))
+    for i, (ad, v) in enumerate(zip(ads, out)):
+        if not v or not v.get("mixed") or not lo <= int(v.get("score", 0)) < hi:
+            continue
+        try:
+            again = _analyze_once([ad], **{**kw, "model": recheck["model"], "fallbacks": [],
+                                          "photos_per_ad": int(recheck.get("photos", 6))})[0]
+        except QuotaExhausted:
+            log.warning("Lot recheck: %s out of quota, keeping the first verdict", recheck["model"])
+            break
+        except Exception as exc:  # a recheck must never lose the first verdict
+            log.warning("Lot recheck failed for %s: %s", ad.key, exc)
+            continue
+        if again:
+            log.info("[lot recheck] %s: %s/10 → %s/10 (%s)", ad.title, v.get("score"), again.get("score"), recheck["model"])
+            again["rechecked"] = f"{recheck['model']}: было {v.get('score')}/10"
+            out[i] = again
+    return out
+
+
+def _analyze_once(ads: list[Ad], *, model: str | None = None, criteria: str | None = None,
                   examples: str = "", home: str = "", min_interval: float = 4.5,
                   photos_per_ad: int | None = None, fallbacks: list[str] | None = None) -> list[dict | None]:
-    """One Gemini request for several ads. Returns a verdict (or None = retry next run) per ad."""
+    """One Gemini request (main model, then fallbacks)."""
     if not ads:
         return []
     api_key = os.environ.get("GEMINI_API_KEY")
