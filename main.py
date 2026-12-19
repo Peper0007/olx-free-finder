@@ -222,6 +222,7 @@ def run(dry_run: bool) -> int:
     stats: dict = {"status": "running", "errors": []}
 
     seen = state.load()
+    remote.CACHE = seen.setdefault("_cache", {})  # Firestore read cache, saved with the seen ads
     first_run = not seen
     now = time.time()
     sent = analyzed = 0
@@ -420,7 +421,9 @@ def run(dry_run: bool) -> int:
                 for m in ad.members:
                     seen.setdefault(m.key, now)
 
-        if not dry_run:
+        # «is it still online?» check: hourly is enough and saves Firestore reads
+        if not dry_run and now - float(seen.get("_alive_last", 0)) >= 3600:
+            seen["_alive_last"] = now
             stats["gone_checked"] = check_alive(settings)
 
         if len(failed) == len(counts) and counts and telegram_on:
@@ -439,6 +442,7 @@ def run(dry_run: bool) -> int:
         backlog = max(0, stats.get("candidates", 0) - analyzed)
         stats.update(analyzed=analyzed, sent=sent, ai_calls=ai.calls, model=settings.get("model"), backlog=backlog,
                      fallback_models=sorted(ai.fallback_used), ai_overloaded=ai.failed_calls)
+        remote.add_gemini_used(ai.calls)
         remote.finish_run(run_id, stats)
         log.info("Done: analyzed %s, sent %s, Gemini requests %s", analyzed, sent, ai.calls)
         if telegram_on and stats["status"] == "ok":
