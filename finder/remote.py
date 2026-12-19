@@ -33,7 +33,8 @@ DEFAULTS: dict = {
     # cheap paid ads reach Telegram only with a real margin on eBay sold prices (finder/comps.py paid_ok):
     # median × (1 − fees) ≥ ratio × price and ≥ price + min_profit; no sales found → dashboard only
     "paid_check": {"enabled": True, "ratio": 3, "min_profit_eur": 15, "fees": 0.15,
-                   "send_unchecked": True},  # no sold prices found (eBay blocks GitHub) → send by the AI score alone
+                   # no sold prices found (eBay blocks GitHub, Google search out of quota) → send only from this AI score
+                   "unchecked_min_score": 8},
     "max_ai_per_run": 100,
     "learn_from_marks": True,   # feed the owner's dashboard marks to the AI as examples
     "loud_score": 8,            # Telegram: score >= this arrives with sound, lower ones silently
@@ -57,7 +58,7 @@ DEFAULTS: dict = {
     "sources": {
         "olx": {"enabled": True, "pages": 25},
         "olx_cheap": {"enabled": True, "max_eur": 15, "pages": 3,
-                      "categories": ["antiki-i-kolektsii", "sport-knigi-hobi/muzika"]},
+                      "categories": ["antiki-i-kolektsii", "sport-knigi-hobi/knigi-kantselarski-materiali"]},
         "bazar": {"enabled": True, "pages": 10},
         "alo": {"enabled": True, "queries": ["подарявам", "подаряваме"]},
     },
