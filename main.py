@@ -348,7 +348,8 @@ def run(dry_run: bool) -> int:
                     # «охота» words always go, whatever the score
                     # «free» ads that name a price in the description count as paid
                     paid = bool(ad.price) or bool(str(verdict.get("hidden_price") or "").strip())
-                    notify = bool(hunt) or (is_hit and (not paid or score >= int(settings.get("paid_min_score", 8))))
+                    # paid ads have their own Telegram threshold (dashboard «платные от оценки»), it may be below min_score
+                    notify = bool(hunt) or (score >= int(settings.get("paid_min_score", 8)) if paid else is_hit)
                     if notify and not dry_run and remote.already_sent(ad):
                         log.info("Already sent to Telegram earlier, not repeating: %s", ad.url)
                         notify = False
