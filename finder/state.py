@@ -18,6 +18,7 @@ def load() -> dict[str, float]:
 
 def save(seen: dict[str, float]) -> None:
     cutoff = time.time() - KEEP_DAYS * 86400
-    seen = {k: v for k, v in seen.items() if v >= cutoff}
+    # "_cache": small Firestore read cache (finder/remote.py) — kept as is; everything else is a timestamp
+    seen = {k: v for k, v in seen.items() if k == "_cache" or (isinstance(v, (int, float)) and v >= cutoff)}
     PATH.parent.mkdir(parents=True, exist_ok=True)
     PATH.write_text(json.dumps(seen, ensure_ascii=False, indent=0, sort_keys=True), encoding="utf-8")

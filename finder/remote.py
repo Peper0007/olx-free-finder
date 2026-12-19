@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
 from datetime import datetime, timezone
 
 from .common import Ad, log
@@ -212,9 +213,29 @@ def finish_run(run_id: str | None, stats: dict) -> None:
         log.error("Firestore finish_run failed: %s", exc)
 
 
+# Firestore free plan: 50 000 reads a day. The bot runs every 10 minutes, so lists that change rarely
+# (owner's marks, blocked items, today's Gemini usage) are cached in state/seen.json under "_cache"
+# (main.py points CACHE at it) and re-read only every `ttl` seconds.
+CACHE: dict = {}
+
+
+def _cached(name: str, ttl: float):
+    e = CACHE.get(name)
+    if isinstance(e, dict) and time.time() - float(e.get("ts", 0)) < ttl:
+        return e.get("v")
+    return None
+
+
+def _store(name: str, value) -> None:
+    CACHE[name] = {"ts": time.time(), "v": value}
+
+
 def load_feedback_examples(max_each: int = 12) -> str:
     """Builds a prompt block from the owner's own marks in the dashboard (taken / interesting vs skip),
-    so the AI calibrates to what this particular reseller actually wants."""
+    so the AI calibrates to what this particular reseller actually wants. Cached for an hour."""
+    hit = _cached("feedback", 3600)
+    if hit is not None:
+        return hit
     db = _client()
     if db is None:
         return ""
@@ -249,7 +270,9 @@ def load_feedback_examples(max_each: int = 12) -> str:
     if bad:
         out.append("Это он отметил «мимо» (похожему ставь оценку ниже, даже если вещь в целом продаётся):")
         out += [line(d) for d in bad]
-    return "\n".join(out) + "\n"
+    text = "\n".join(out) + "\n"
+    _store("feedback", text)
+    return text
 
 
 # Statuses set in the dashboard after which the item must never be sent again (even if reposted).
@@ -259,6 +282,9 @@ BLOCK_STATUSES = ["spam", "gone", "taken"]
 def load_blocked() -> tuple[set[str], set[str], set[str]]:
     """Keys, fingerprints and (for spam) title-only fingerprints of finds the owner marked
     «спам», «уже забрали» or «забрал» in the dashboard."""
+    hit = _cached("blocked", 1800)
+    if hit is not None:
+        return set(hit[0]), set(hit[1]), set(hit[2])
     keys: set[str] = set(); fps: set[str] = set(); spam_titles: set[str] = set()
     db = _client()
     if db is None:
@@ -278,6 +304,8 @@ def load_blocked() -> tuple[set[str], set[str], set[str]]:
                     spam_titles.add(tfp)
     except Exception as exc:
         log.warning("Firestore blocked-list load failed: %s", exc)
+        return keys, fps, spam_titles
+    _store("blocked", [sorted(keys), sorted(fps), sorted(spam_titles)])
     return keys, fps, spam_titles
 
 
@@ -427,7 +455,12 @@ def _pacific_midnight_utc() -> datetime:
 
 
 def gemini_used_today(exclude_run: str | None = None) -> int | None:
-    """Gemini requests spent since the last quota reset, from the runs log (None = unknown)."""
+    """Gemini requests spent since the last quota reset, from the runs log (None = unknown).
+    Read from Firestore every 2 hours; in between the cached number plus what later runs added (add_gemini_used)."""
+    day = _pacific_midnight_utc().timestamp()
+    e = CACHE.get("gemini")
+    if isinstance(e, dict) and e.get("day") == day and time.time() - float(e.get("ts", 0)) < 7200:
+        return int(e.get("used", 0))
     db = _client()
     if db is None:
         return None
@@ -441,26 +474,37 @@ def gemini_used_today(exclude_run: str | None = None) -> int | None:
                 used += int((r.get("progress") or {}).get("calls") or 0)
             else:
                 used += int(r.get("ai_calls") or r.get("analyzed") or 0)
+        CACHE["gemini"] = {"day": day, "ts": time.time(), "used": used}
         return used
     except Exception as exc:
         log.warning("Firestore quota read failed: %s", exc)
         return None
 
 
+def add_gemini_used(n: int) -> None:
+    """Keeps the cached daily Gemini count current after a run (see gemini_used_today)."""
+    e = CACHE.get("gemini")
+    if isinstance(e, dict) and e.get("day") == _pacific_midnight_utc().timestamp():
+        e["used"] = int(e.get("used", 0)) + int(n or 0)
+
+
 def load_open_finds(min_score: int, max_n: int = 60, recheck_hours: float = 2.0) -> list[dict]:
-    """Open finds (new / interesting, at/above the threshold, last 30 days) due for an «is it still online?» check."""
+    """Open finds (new / interesting, at/above the threshold, last 14 days) due for an «is it still online?» check."""
     db = _client()
     if db is None:
         return []
     now = _now().timestamp()
     out = []
     try:
-        for d in db.collection("finds").where("score", ">=", min_score).stream():
+        since = datetime.fromtimestamp(now - 14 * 86400, timezone.utc)
+        for d in db.collection("finds").where("analyzed_at", ">=", since).stream():
             f = d.to_dict()
+            if int(f.get("score") or 0) < min_score:
+                continue
             if (f.get("status") or "new") not in ("new", "interesting"):
                 continue
             t = f.get("analyzed_at")
-            if t is None or now - t.timestamp() > 30 * 86400:
+            if t is None or now - t.timestamp() > 14 * 86400:
                 continue
             c = f.get("checked_at")
             if c is not None and now - c.timestamp() < recheck_hours * 3600:
