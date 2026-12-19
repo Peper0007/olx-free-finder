@@ -8,7 +8,8 @@ export const DEFAULTS = {
     "enabled": true,
     "ratio": 3,
     "min_profit_eur": 15,
-    "fees": 0.15
+    "fees": 0.15,
+    "send_unchecked": true
   },
   "max_ai_per_run": 100,
   "learn_from_marks": true,
