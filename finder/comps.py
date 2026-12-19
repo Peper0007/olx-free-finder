@@ -96,21 +96,80 @@ def summarize(prices: list[float]) -> dict | None:
     return {"n": len(s), "median": round(statistics.median(s), 2), "p25": round(q[0], 2), "p75": round(q[2], 2)}
 
 
-def sold(query: str) -> dict | None:
-    """Sold-price summary for an English query, or None (no query, eBay unreachable, too few sales)."""
-    query = (query or "").strip()
-    if not query:
+_ebay_blocked = False  # eBay answers 403 to GitHub's servers: after the first refusal skip it for the rest of the run
+GOOGLE_MODEL = ""     # set by main.py from settings «model»; "" = no Google fallback
+GOOGLE_PROMPT = """Find what this item really SELLS for second-hand: "{q}".
+Search the web for SOLD / completed listings (eBay sold listings, Catawiki results, auction results, Etsy sold),
+not asking prices of shops. Use only prices you actually found for the same kind of item.
+Answer with ONLY a JSON object, no other text:
+{{"prices_eur": [list of sold prices you found, converted to EUR, numbers only], "note": "one short line in Russian: what you found"}}
+If you found fewer than 3 real sold prices, return {{"prices_eur": [], "note": "мало данных"}}."""
+
+
+def _ebay(query: str) -> dict | None:
+    global _ebay_blocked
+    if _ebay_blocked:
         return None
     try:
         resp = get(SOLD_URL.format(q=quote_plus(query)), pause=1.5, retries=1, timeout=25)
         html = resp.text
     except Exception as exc:
+        if "403" in str(exc):
+            _ebay_blocked = True
         log.warning("eBay sold search failed for %r: %s", query, exc)
         return None
     if "Pardon Our Interruption" in html or "splashui/challenge" in html:
+        _ebay_blocked = True
         log.warning("eBay sold search: bot check for %r", query)
         return None
-    return summarize(parse_sold(html, query))
+    stats = summarize(parse_sold(html, query))
+    if stats:
+        stats["src"] = "eBay"
+    return stats
+
+
+def _google(query: str) -> dict | None:
+    """Sold prices found by Gemini with Google Search grounding — rougher than eBay's sold list, better than a guess."""
+    import json
+    import os
+
+    import requests
+
+    from . import ai
+    key = os.environ.get("GEMINI_API_KEY")
+    if not GOOGLE_MODEL or not key:
+        return None
+    body = {"contents": [{"role": "user", "parts": [{"text": GOOGLE_PROMPT.format(q=query)}]}],
+            "tools": [{"google_search": {}}]}
+    try:
+        ai._wait_turn(4.5)
+        resp = requests.post(ai.API_URL.format(model=GOOGLE_MODEL), params={"key": key}, json=body, timeout=90)
+        ai._count(resp.status_code < 500 and resp.status_code != 429)
+        if resp.status_code != 200:
+            log.warning("Google price search %s for %r: %s", resp.status_code, query, resp.text[:200])
+            return None
+        parts = resp.json()["candidates"][0]["content"]["parts"]
+        text = "".join(p.get("text", "") for p in parts if not p.get("thought"))
+        text = text[text.find("{"):text.rfind("}") + 1]
+        data = json.loads(text)
+        prices = [float(x) for x in data.get("prices_eur") or [] if isinstance(x, (int, float, str)) and float(x) > 0]
+    except Exception as exc:
+        log.warning("Google price search failed for %r: %s", query, exc)
+        return None
+    stats = summarize(prices) if len(prices) >= 3 else None
+    if not stats:
+        return None
+    stats["src"] = "Google"
+    stats["note"] = str(data.get("note") or "")[:120]
+    return stats
+
+
+def sold(query: str) -> dict | None:
+    """Sold-price summary for an English query: eBay sold listings, else sold prices found via Google; None = unknown."""
+    query = (query or "").strip()
+    if not query:
+        return None
+    return _ebay(query) or _google(query)
 
 
 def check(verdict: dict, buy_eur: float, *, ship_eur: float, fees: float, min_profit: float,
@@ -124,9 +183,11 @@ def check(verdict: dict, buy_eur: float, *, ship_eur: float, fees: float, min_pr
     verdict.update(sold_n=stats["n"], sold_median=stats["median"], sold_p25=stats["p25"],
                    sold_p75=stats["p75"], sold_net=round(net, 1))
     verdict["price_ebay"] = f"€{stats['p25']:.0f}–{stats['p75']:.0f}"
-    verdict["sold_note"] = (f"eBay продано {stats['n']} шт: обычно €{stats['p25']:.0f}–{stats['p75']:.0f}, "
+    where = "eBay продано" if stats.get("src", "eBay") == "eBay" else "по поиску Google (не точные продажи eBay) продано"
+    verdict["sold_note"] = (f"{where} {stats['n']} шт: обычно €{stats['p25']:.0f}–{stats['p75']:.0f}, "
                             f"медиана €{stats['median']:.0f} → чистыми ≈ €{net:.0f}")
-    verdict["price"] = f"Etsy {verdict.get('price_etsy', '—')} · eBay {verdict['price_ebay']} (продажи)"
+    verdict["sold_src"] = stats.get("src", "eBay")
+    verdict["price"] = f"Etsy {verdict.get('price_etsy', '—')} · eBay {verdict['price_ebay']} ({'продажи' if stats.get('src', 'eBay') == 'eBay' else 'Google'})"
     if net < min_profit:
         verdict["score"] = min(int(verdict.get("score", 0) or 0), min_score - 1)
     return verdict
@@ -144,12 +205,15 @@ def buy_price(ad_price: float, hidden_price: str = "") -> float:
 
 
 def paid_ok(verdict: dict, buy_eur: float, *, ratio: float, min_profit: float, fees: float, min_score: int,
-            lookup=None) -> bool:
+            lookup=None, unchecked_ok: bool = False) -> bool:
     """Cheap paid find → Telegram only with a real margin on eBay sold prices:
     median × (1 − fees) ≥ ratio × buy price AND − buy price ≥ min_profit. Unchecked (no sales found) → False."""
     check(verdict, buy_eur, ship_eur=0.0, fees=fees, min_profit=min_profit, min_score=min_score, lookup=lookup or sold)
     if not verdict.get("sold_n"):
-        return False
+        # no sold prices anywhere: fall back to the AI score alone (owner's choice while eBay blocks the bot)
+        if unchecked_ok:
+            verdict["sold_note"] += " — отправлено по оценке ИИ"
+        return unchecked_ok
     net_sale = verdict["sold_median"] * (1 - fees)
     ok = net_sale >= ratio * buy_eur and net_sale - buy_eur >= min_profit
     if not ok:

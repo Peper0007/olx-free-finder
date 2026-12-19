@@ -32,7 +32,8 @@ DEFAULTS: dict = {
     "paid_min_score": 8,        # Telegram threshold for cheap paid ads (they score high often; avoid flooding the channel)
     # cheap paid ads reach Telegram only with a real margin on eBay sold prices (finder/comps.py paid_ok):
     # median × (1 − fees) ≥ ratio × price and ≥ price + min_profit; no sales found → dashboard only
-    "paid_check": {"enabled": True, "ratio": 3, "min_profit_eur": 15, "fees": 0.15},
+    "paid_check": {"enabled": True, "ratio": 3, "min_profit_eur": 15, "fees": 0.15,
+                   "send_unchecked": True},  # no sold prices found (eBay blocks GitHub) → send by the AI score alone
     "max_ai_per_run": 100,
     "learn_from_marks": True,   # feed the owner's dashboard marks to the AI as examples
     "loud_score": 8,            # Telegram: score >= this arrives with sound, lower ones silently
