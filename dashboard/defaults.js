@@ -179,6 +179,12 @@ export const DEFAULTS = {
     "every_min": 60,
     "max_ai_per_run": 24,
     "min_score": 6,
+    "comps": {
+      "enabled": true,
+      "fees": 0.15,
+      "min_profit_eur": 10,
+      "ship_eur": 5
+    },
     "sites": [
       "olx",
       "bazar",

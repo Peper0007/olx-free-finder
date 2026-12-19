@@ -173,3 +173,5 @@ table.runs { width: 100%; border-collapse: collapse; margin-top: 16px; backgroun
 
 .find .ends { font-size: 13px; margin: 0 0 4px; color: #7fc7ff; }
 .find .ends.over { color: var(--muted, #888); text-decoration: line-through; }
+
+.find .sold { font-size: 13px; margin: 4px 0; }

@@ -499,6 +499,7 @@ function dealHTML(f) {
         <p class="buy">${f.kind === "auction" ? (f.lot_type === "fixed" ? "🛒 Купить сейчас за" : "🔨 Ставка сейчас") : "🛒 Купить за"} <b>${esc(f.price_eur)} €</b></p>
         ${f.ends_at ? `<p class="ends ${f.ends_at * 1000 < Date.now() ? "over" : ""}">⏳ ${endsText(f.ends_at)}</p>` : ""}
         <p class="price">💰 Продать: Etsy <b>${esc(f.price_etsy || "—")}</b> · eBay <b>${esc(f.price_ebay || "—")}</b>${f.price_conf && f.price_conf !== "высокая" ? ` <span class="conf ${f.price_conf === "низкая" ? "low" : ""}">· ${esc(f.price_conf)} уверенность</span>` : ""}</p>
+        ${f.sold_note ? `<p class="sold ${f.sold_n ? "" : "muted small"}">📊 ${esc(f.sold_note)}</p>` : ""}
         ${f.items ? `<p>🔎 ${esc(f.items)}</p>` : ""}
         ${f.why ? `<p class="muted">💡 ${esc(f.why)}</p>` : ""}
         ${f.era ? `<p class="meta">🕰 ${esc(f.era)}</p>` : ""}
