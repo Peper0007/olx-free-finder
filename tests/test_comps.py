@@ -89,3 +89,15 @@ def test_mixed_lot_rechecked_by_strong_model():
     assert calls == [("lite", None, ["1", "2", "3"]), ("strong", 6, ["1"])]
     with mock.patch.object(ai, "_analyze_once", fake_once):
         assert [v["score"] for v in ai.analyze_batch(ads, model="lite")] == [4, 4, 8]  # no recheck configured
+
+
+def test_paid_margin_three_times():
+    assert comps.buy_price(0, "20 лв") == round(20 / 1.95583, 2) and comps.buy_price(4.5, "") == 4.5
+    sold = lambda q: {"n": 12, "median": 40.0, "p25": 30.0, "p75": 50.0}   # net sale 34 €
+    assert comps.paid_ok({"score": 7, "query_en": "x"}, 10, ratio=3, min_profit=15, fees=0.15, min_score=6, lookup=sold)
+    v = {"score": 7, "query_en": "x"}
+    assert not comps.paid_ok(v, 12, ratio=3, min_profit=15, fees=0.15, min_score=6, lookup=sold)  # 34 < 36
+    assert "в Telegram не отправлено" in v["sold_note"]
+    v = {"score": 7, "query_en": "x"}
+    assert not comps.paid_ok(v, 5, ratio=3, min_profit=15, fees=0.15, min_score=6, lookup=lambda q: None)  # unchecked
+    assert v["score"] == 7  # unchecked: score kept, just not sent
