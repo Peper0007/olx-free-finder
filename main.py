@@ -351,7 +351,8 @@ def run(dry_run: bool) -> int:
                     paid = bool(ad.price) or bool(str(verdict.get("hidden_price") or "").strip())
                     # paid ads have their own Telegram threshold (dashboard «платные от оценки»), it may be below min_score
                     paid_min = int(settings.get("paid_min_score", 8))
-                    if paid and score >= paid_min and not hunt and (settings.get("paid_check") or {}).get("enabled", True):
+                    paid_tg = bool(settings.get("paid_telegram", False))  # owner: paid ads — dashboard only, never Telegram
+                    if paid_tg and paid and score >= paid_min and not hunt and (settings.get("paid_check") or {}).get("enabled", True):
                         # real margin check on eBay sold prices (finder/comps.py): only clearly profitable paid ads go out
                         pc = settings.get("paid_check") or {}
                         paid_pass = comps.paid_ok(verdict, comps.buy_price(ad.price, str(verdict.get("hidden_price") or "")),
@@ -362,7 +363,10 @@ def run(dry_run: bool) -> int:
                         score = verdict.get("score", score)
                     else:
                         paid_pass = True
-                    notify = bool(hunt) or ((score >= paid_min and paid_pass) if paid else is_hit)
+                    if paid and not paid_tg:
+                        notify = False
+                    else:
+                        notify = bool(hunt) or ((score >= paid_min and paid_pass) if paid else is_hit)
                     if notify and not dry_run and remote.already_sent(ad):
                         log.info("Already sent to Telegram earlier, not repeating: %s", ad.url)
                         notify = False
