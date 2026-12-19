@@ -1,0 +1,71 @@
+"""Real eBay sold prices: parser, summary and the profit check that drops over-optimistic deals."""
+import json
+import sys
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from finder import comps
+from finder.common import Ad
+
+
+def card(title, price):
+    return (f'<li class="s-card s-card--horizontal"><div class="s-card__title"><span>{title}</span>'
+            f'<span class="clipped">Opens in a new window or tab</span></div>'
+            f'<span class="s-card__price">{price}</span></li>')
+
+
+def item(title, price):
+    return f'<li class="s-item"><div class="s-item__title">{title}</div><span class="s-item__price">{price}</span></li>'
+
+
+def test_parse_price():
+    assert comps.parse_price("EUR 28,00") == 28.0
+    assert comps.parse_price("EUR 1.234,50") == 1234.5
+    assert comps.parse_price("$100.00") == round(100 * comps.USD_EUR, 2)
+    assert comps.parse_price("$10.00 to $20.00") == round(10 * comps.USD_EUR, 2)
+    assert comps.parse_price("Sold") is None
+
+
+def test_parse_sold_relevance_and_fewer_words_block():
+    html = "<ul>" + item("Shop on eBay", "$20.00") + card("Antique German brass letter scale 1900", "$30.00") \
+        + card("Vintage letter scale Porto", "EUR 21,00") + card("Kitchen scale digital", "$9.00") \
+        + '<li class="srp-river-answer">Results matching fewer words</li>' + card("Brass letter scale rare", "$500.00") + "</ul>"
+    got = comps.parse_sold(html, "antique German letter scale")
+    assert got == [round(30 * comps.USD_EUR, 2), 21.0], got  # unrelated title and the «fewer words» block dropped
+
+
+def test_summarize_needs_enough_sales():
+    assert comps.summarize([10, 20, 30]) is None
+    s = comps.summarize([5, 15, 20, 21, 25, 35, 120])
+    assert s["n"] == 7 and s["median"] == 21 and s["p25"] < 21 < s["p75"]
+
+
+def test_check_drops_unprofitable_and_keeps_good():
+    stats = {"n": 28, "median": 21.0, "p25": 15.5, "p75": 35.0}
+    v = comps.check({"score": 6, "query_en": "antique letter scale", "price_ebay": "€45–60", "price_etsy": "$50–70"},
+                    20.0, ship_eur=5, fees=0.15, min_profit=10, min_score=6, lookup=lambda q: stats)
+    assert v["score"] == 5 and v["price_ebay"] == "€16–35" and v["sold_net"] < 0  # the €20 scale: not worth it
+    assert "продано 28" in v["sold_note"]
+    v = comps.check({"score": 7, "query_en": "x"}, 5.0, ship_eur=5, fees=0.15, min_profit=10, min_score=6,
+                    lookup=lambda q: {"n": 10, "median": 40.0, "p25": 30.0, "p75": 50.0})
+    assert v["score"] == 7 and v["sold_net"] == 24.0
+    v = comps.check({"score": 7, "query_en": "x"}, 5.0, ship_eur=5, fees=0.15, min_profit=10, min_score=6, lookup=lambda q: None)
+    assert v["score"] == 7 and "не проверена" in v["sold_note"]  # eBay unreachable / too few sales: kept, marked
+
+
+def test_deals_run_uses_sold_prices():
+    from finder import deals, remote
+    settings = json.loads(json.dumps(remote.DEFAULTS))
+    settings["deals"]["groups"] = {"optics": {"enabled": True, "max_eur": 150, "queries": ["гелиос"]}}
+    settings["deals"]["sites"] = ["olx"]
+    ads = [Ad("olx", "1", "Гелиос 44-2", "u1", price=20, posted_at=2), Ad("olx", "2", "Юпитер-9", "u2", price=20, posted_at=1)]
+    prices = {"helios 44-2": {"n": 30, "median": 25.0, "p25": 20.0, "p75": 30.0},
+              "jupiter 9": {"n": 12, "median": 90.0, "p25": 80.0, "p75": 110.0}}
+    saved = []
+    with mock.patch.dict(deals.SITES, {"olx": lambda q, c, m: ads}), mock.patch.object(comps, "sold", lambda q: prices[q]):
+        deals.run(settings, {}, 1000.0,
+                  analyze=lambda g: [{"score": 8, "query_en": "helios 44-2" if a.ad_id == "1" else "jupiter 9"} for a in g],
+                  save=lambda ad, v: saved.append((ad.ad_id, v["sold_n"])), requests_left=5, batch=2, time_left=60)
+    assert saved == [("2", 12)]  # Helios: 25 × 0.85 − 20 = 1 € → dropped; Jupiter-9 kept with its sales count
