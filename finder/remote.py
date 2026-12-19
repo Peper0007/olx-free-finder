@@ -78,6 +78,11 @@ DEFAULTS: dict = {
                                  "rotrink", "zeis"]},
             "soc": {"enabled": True, "max_eur": 30, "olx_category": "",
                     "queries": ["социализъм"]},
+            # BalkanAuction lots that end soon — dashboard tab «Аукционы» (finder/sources/balkan.py)
+            "auction": {"enabled": True, "max_eur": 20, "window_h": 240, "pages": 2, "max_ai": 6,
+                        # category ids from balkanauction.com/bg/category/<id>: paper, old devices (cameras, phones,
+                        # radios, typewriters), military, badges, toys & models, metal items
+                        "categories": ["409", "414", "404", "826", "949", "407"]},
         },
     },
 }
@@ -383,6 +388,8 @@ def save_deal(ad: Ad, verdict: dict, run_id: str | None) -> None:
                 "etsy_ok": bool(verdict.get("etsy_ok", False)),
                 "era": str(verdict.get("era", ""))[:60],
                 "pickup": str(verdict.get("pickup", ""))[:100],
+                "ends_at": float(ad.ends_at) if ad.ends_at else None,
+                "lot_type": ad.lot_type,
                 "analyzed_at": _now(),
                 "run_id": run_id,
             },

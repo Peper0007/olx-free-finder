@@ -78,6 +78,8 @@ class Ad:
     members: list = field(default_factory=list)  # a lot: the separate ads it was built from
     price: float = 0.0     # asking price in EUR; 0 = free («подарявам»)
     deal: str = ""         # deals search group ("optics" / "repair" / "typo"); empty for free/cheap finds
+    ends_at: float = 0.0   # auctions (BalkanAuction): unix time the lot ends, 0 = not an auction
+    lot_type: str = ""     # auctions: "auction" (bids) or "fixed" (buy now)
 
     @property
     def key(self) -> str:

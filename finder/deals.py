@@ -16,9 +16,9 @@ from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote
 
 from .common import Ad, get, log
-from .sources import alo, bazar, olx
+from .sources import alo, balkan, bazar, olx
 
-GROUPS = {"optics": "оптика", "repair": "ремонт", "typo": "опечатка", "soc": "соц-ретро"}
+GROUPS = {"optics": "оптика", "repair": "ремонт", "typo": "опечатка", "soc": "соц-ретро", "auction": "аукцион"}
 SEEN_PREFIX = "deal:"      # deals keep their own «seen» marks, independent of the free/cheap finds
 LAST_RUN_KEY = "_deals_last_run"
 
@@ -37,6 +37,10 @@ score = насколько выгодно КУПИТЬ по цене из объ
   массовые телефоны, ноутбуки, телевизоры и бытовая техника — низкая оценка, если это не дорогая модель.
 - «опечатка»: бренд в объявлении написан с ошибкой — его мало кто находит, поэтому цена может быть ниже рынка. Опознай настоящий
   бренд и модель и сравни цену с рынком.
+- «аукцион»: лот на BalkanAuction. Цена — текущая ставка (может ещё вырасти) или цена «купить сейчас»
+  (тип лота указан в описании). Оцени, за сколько лот реально уйдёт к концу торгов, и выгоду при такой цене; высокая оценка —
+  только если даже с ростом ставок вещь заметно дешевле рынка (в 3 раза и больше). Монеты, марки и массовые банкноты — низкая оценка,
+  если это не явная редкость.
 - «соц-ретро»: вещи времён социализма (Болгария, СССР, ГДР). Интересны те, что продаются за границей: значки, знаки
   отличия, техника и посуда соцдизайна, игрушки, фото и бумажная старина, вещи с родными бирками. Массовый бытовой
   хлам, книги на болгарском и мебель — низкая оценка.
@@ -92,7 +96,7 @@ def collect(settings: dict, seen: dict) -> list[Ad]:
     def per_site(site: str) -> list[Ad]:
         out: list[Ad] = []
         for group, gcfg in groups.items():
-            if group not in GROUPS or not gcfg.get("enabled", True):
+            if group not in GROUPS or group == "auction" or not gcfg.get("enabled", True):
                 continue
             if gcfg.get("sites") and site not in gcfg["sites"]:
                 continue  # e.g. «за ремонт» only on OLX, where the search can be limited to electronics
@@ -127,11 +131,33 @@ def collect(settings: dict, seen: dict) -> list[Ad]:
     with ThreadPoolExecutor(max_workers=max(1, len(sites))) as pool:
         for ads in pool.map(per_site, sites):
             found.extend(ads)
+    found.extend(_auctions(groups.get("auction") or {}))
     unique: dict[str, Ad] = {}
     for ad in found:
         if SEEN_PREFIX + ad.key not in seen:
             unique.setdefault(ad.key, ad)
     return list(unique.values())
+
+
+def _auctions(gcfg: dict) -> list[Ad]:
+    """New BalkanAuction lots (dashboard tab «Аукционы») — one site, searched by category, not by query."""
+    if not gcfg.get("enabled"):
+        return []
+    try:
+        ads = balkan.fetch(gcfg.get("categories") or [], float(gcfg.get("max_eur", 20)),
+                           window_h=float(gcfg.get("window_h", 240)), max_pages=int(gcfg.get("pages", 2)))
+    except Exception as exc:
+        log.warning("deals balkan failed: %s", exc)
+        return []
+    for ad in ads:
+        ad.deal = "auction"
+    log.info("deals balkan auction: %s lots", len(ads))
+    return ads
+
+
+def _left(ad: Ad, now: float) -> str:
+    sec = max(0, int(ad.ends_at - now))
+    return f"{sec // 3600} ч {sec % 3600 // 60} мин" if sec >= 3600 else f"{sec // 60} мин"
 
 
 def run(settings: dict, seen: dict, now: float, *, analyze, save, requests_left: int, batch: int,
@@ -141,8 +167,11 @@ def run(settings: dict, seen: dict, now: float, *, analyze, save, requests_left:
     cfg = settings.get("deals") or {}
     seen[LAST_RUN_KEY] = now
     ads = collect(settings, seen)
-    # the freshest first; Gemini gets only what the free/cheap finds left over
-    ads.sort(key=lambda a: a.posted_at or 0, reverse=True)
+    # auctions that end soonest first (their own cap), then the freshest ads; Gemini gets only what the free/cheap finds left
+    acfg = (cfg.get("groups") or {}).get("auction") or {}
+    lots = sorted((a for a in ads if a.deal == "auction"), key=lambda a: a.ends_at)[:int(acfg.get("max_ai", 6))]
+    rest = sorted((a for a in ads if a.deal != "auction"), key=lambda a: a.posted_at or 0, reverse=True)
+    ads = lots + rest
     limit = min(int(cfg.get("max_ai_per_run", 24)), max(0, requests_left) * batch)
     min_score = int(cfg.get("min_score", 6))  # below it the deal isn't worth buying: don't clutter the dashboard
     todo = ads[:limit]
@@ -158,6 +187,9 @@ def run(settings: dict, seen: dict, now: float, *, analyze, save, requests_left:
             if ad.source == "bazar" and ad.needs_details:
                 bazar.enrich(ad)
             ad.description = f"[группа: {GROUPS.get(ad.deal, ad.deal)}] " + (ad.description or "")
+            if ad.deal == "auction":
+                kind = "купить сейчас по фиксированной цене" if ad.lot_type == "fixed" else "аукцион, текущая ставка"
+                ad.description += f" Тип лота: {kind}. До конца торгов: {_left(ad, now)}."
         verdicts = analyze(group)
         if verdicts == "quota":
             break
