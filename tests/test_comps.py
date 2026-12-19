@@ -133,3 +133,18 @@ def test_google_fallback_when_ebay_blocks(monkeypatch):
     v = {"score": 7, "query_en": "x"}
     assert c.paid_ok(v, 5, ratio=3, min_profit=15, fees=0.15, min_score=6, lookup=lambda q: None, unchecked_ok=True)
     assert "по оценке ИИ" in v["sold_note"]
+
+
+def test_firestore_read_cache(tmp_path, monkeypatch):
+    import time as _t
+    from finder import remote, state
+    remote.CACHE = {}
+    assert remote._cached("feedback", 3600) is None
+    remote._store("feedback", "x")
+    assert remote._cached("feedback", 3600) == "x"
+    remote.CACHE["feedback"]["ts"] = _t.time() - 4000
+    assert remote._cached("feedback", 3600) is None  # expired → read Firestore again
+    monkeypatch.setattr(state, "PATH", tmp_path / "seen.json")
+    state.save({"olx:1": _t.time(), "olx:old": 1.0, "_cache": {"blocked": {"ts": 1, "v": [[], [], []]}}})
+    got = state.load()
+    assert "_cache" in got and "olx:1" in got and "olx:old" not in got
