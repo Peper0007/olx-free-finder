@@ -30,6 +30,9 @@ DEFAULTS: dict = {
     "telegram_enabled": True,
     "min_score": 6,
     "paid_min_score": 8,        # Telegram threshold for cheap paid ads (they score high often; avoid flooding the channel)
+    # cheap paid ads reach Telegram only with a real margin on eBay sold prices (finder/comps.py paid_ok):
+    # median × (1 − fees) ≥ ratio × price and ≥ price + min_profit; no sales found → dashboard only
+    "paid_check": {"enabled": True, "ratio": 3, "min_profit_eur": 15, "fees": 0.15},
     "max_ai_per_run": 100,
     "learn_from_marks": True,   # feed the owner's dashboard marks to the AI as examples
     "loud_score": 8,            # Telegram: score >= this arrives with sound, lower ones silently
@@ -52,7 +55,7 @@ DEFAULTS: dict = {
     "digest": {"enabled": True, "hour": 21},  # evening summary in Telegram (Sofia time)
     "sources": {
         "olx": {"enabled": True, "pages": 25},
-        "olx_cheap": {"enabled": True, "max_eur": 5, "pages": 3,
+        "olx_cheap": {"enabled": True, "max_eur": 15, "pages": 3,
                       "categories": ["antiki-i-kolektsii", "sport-knigi-hobi/muzika"]},
         "bazar": {"enabled": True, "pages": 10},
         "alo": {"enabled": True, "queries": ["подарявам", "подаряваме"]},
@@ -344,6 +347,8 @@ def save_find(ad: Ad, verdict: dict, sent: bool, run_id: str | None) -> None:
                 "etsy_ok": bool(verdict.get("etsy_ok", False)),
                 "era": str(verdict.get("era", ""))[:60],
                 "rechecked": str(verdict.get("rechecked", ""))[:80],
+                "sold_note": str(verdict.get("sold_note", ""))[:240],
+                "sold_n": int(verdict.get("sold_n", 0) or 0),
                 "posted_at": ad.posted_at or None,
                 "price_eur": float(ad.price or 0),
                 "fingerprint": fingerprint(ad),

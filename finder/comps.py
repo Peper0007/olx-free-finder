@@ -130,3 +130,28 @@ def check(verdict: dict, buy_eur: float, *, ship_eur: float, fees: float, min_pr
     if net < min_profit:
         verdict["score"] = min(int(verdict.get("score", 0) or 0), min_score - 1)
     return verdict
+
+
+def buy_price(ad_price: float, hidden_price: str = "") -> float:
+    """Buy price in EUR: the ad's price, or the sum named in the text of a «free» ad ('20 лв' → €10.2)."""
+    if ad_price:
+        return float(ad_price)
+    m = re.search(r"(\d+(?:[.,]\d+)?)", hidden_price or "")
+    if not m:
+        return 0.0
+    val = float(m.group(1).replace(",", "."))
+    return round(val / 1.95583, 2) if "лв" in hidden_price.lower() or "bgn" in hidden_price.lower() else val
+
+
+def paid_ok(verdict: dict, buy_eur: float, *, ratio: float, min_profit: float, fees: float, min_score: int,
+            lookup=None) -> bool:
+    """Cheap paid find → Telegram only with a real margin on eBay sold prices:
+    median × (1 − fees) ≥ ratio × buy price AND − buy price ≥ min_profit. Unchecked (no sales found) → False."""
+    check(verdict, buy_eur, ship_eur=0.0, fees=fees, min_profit=min_profit, min_score=min_score, lookup=lookup or sold)
+    if not verdict.get("sold_n"):
+        return False
+    net_sale = verdict["sold_median"] * (1 - fees)
+    ok = net_sale >= ratio * buy_eur and net_sale - buy_eur >= min_profit
+    if not ok:
+        verdict["sold_note"] += f" — маржа меньше {ratio:g}× / €{min_profit:g}, в Telegram не отправлено"
+    return ok
