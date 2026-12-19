@@ -69,3 +69,23 @@ def test_deals_run_uses_sold_prices():
                   analyze=lambda g: [{"score": 8, "query_en": "helios 44-2" if a.ad_id == "1" else "jupiter 9"} for a in g],
                   save=lambda ad, v: saved.append((ad.ad_id, v["sold_n"])), requests_left=5, batch=2, time_left=60)
     assert saved == [("2", 12)]  # Helios: 25 × 0.85 − 20 = 1 € → dropped; Jupiter-9 kept with its sales count
+
+
+def test_mixed_lot_rechecked_by_strong_model():
+    """A mixed lot the light model scored 4 is looked at again by the strong model; plain ads and high scores aren't."""
+    from finder import ai
+    ads = [Ad("olx", "1", "Старини", "u1", price=1), Ad("olx", "2", "Ваза", "u2"), Ad("olx", "3", "Стари неща", "u3")]
+    calls = []
+
+    def fake_once(group, **kw):
+        calls.append((kw.get("model"), kw.get("photos_per_ad"), [a.ad_id for a in group]))
+        if kw.get("model") == "strong":
+            return [{"score": 7, "mixed": True}]
+        return [{"score": 4, "mixed": True}, {"score": 4, "mixed": False}, {"score": 8, "mixed": True}]
+    with mock.patch.object(ai, "_analyze_once", fake_once):
+        out = ai.analyze_batch(ads, model="lite", recheck={"model": "strong", "photos": 6, "min_score": 3, "below": 6})
+    assert [v["score"] for v in out] == [7, 4, 8]
+    assert out[0]["rechecked"] == "strong: было 4/10"
+    assert calls == [("lite", None, ["1", "2", "3"]), ("strong", 6, ["1"])]
+    with mock.patch.object(ai, "_analyze_once", fake_once):
+        assert [v["score"] for v in ai.analyze_batch(ads, model="lite")] == [4, 4, 8]  # no recheck configured
