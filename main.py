@@ -212,6 +212,7 @@ def run(dry_run: bool) -> int:
     prefilter.configure(settings.get("skip_words"), settings.get("keep_words"), settings.get("skip_url_parts"),
                         settings.get("hunt_words") or [])
     min_score = int(settings.get("min_score", 6))
+    comps.GOOGLE_MODEL = settings.get("price_search_model") or settings.get("model") or ai.DEFAULT_MODEL
     max_ai = int(settings.get("max_ai_per_run", 100))
     batch = max(1, min(6, int(settings.get("ai_batch", 4))))
     home = settings.get("home") or {}
@@ -355,7 +356,8 @@ def run(dry_run: bool) -> int:
                         pc = settings.get("paid_check") or {}
                         paid_pass = comps.paid_ok(verdict, comps.buy_price(ad.price, str(verdict.get("hidden_price") or "")),
                                                   ratio=float(pc.get("ratio", 3)), min_profit=float(pc.get("min_profit_eur", 15)),
-                                                  fees=float(pc.get("fees", 0.15)), min_score=paid_min)
+                                                  fees=float(pc.get("fees", 0.15)), min_score=paid_min,
+                                                  unchecked_ok=bool(pc.get("send_unchecked", True)))
                         log.info("[paid check] %s — %s", ad.title, verdict.get("sold_note"))
                         score = verdict.get("score", score)
                     else:
