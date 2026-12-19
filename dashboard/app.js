@@ -69,7 +69,42 @@ onAuthStateChanged(auth, async (user) => {
     toast("Ошибка загрузки настроек: " + (e?.message || e) + " — обнови страницу (Ctrl+F5).", true);
   }
   $("#login").classList.add("hidden"); $("#app").classList.remove("hidden");
-  subscribeFinds(); subscribeRuns(); subscribeLimits(); subscribeDeals(); subscribeAuctions(); loadGhToken();
+  subscribeFinds(); subscribeLive(); loadGhToken();
+});
+
+// ---------- Firestore reads budget (free plan: 50 000 reads a day) ----------
+// Heavy lists (runs of the month, deals, auctions) are listened to only while their tab is open,
+// and everything is detached when the page stays hidden for 10 minutes (phone in a pocket, background tab).
+let currentTab = "finds", unsubLive = null, detached = false, hideTimer = null;
+const TAB_SUBS = { runs: () => subscribeRuns(), limits: () => subscribeLimits(), deals: () => subscribeDeals(),
+                   auctions: () => subscribeAuctions() };
+function stopTabSubs() {
+  unsubRuns?.(); unsubRuns = null; unsubLimits?.(); unsubLimits = null; clearInterval(subscribeLimits._t);
+  unsubDeals?.(); unsubDeals = null; unsubAuctions?.(); unsubAuctions = null;
+}
+function activateTab(name) {
+  currentTab = name;
+  stopTabSubs();
+  TAB_SUBS[name]?.();
+}
+function subscribeLive() {  // only the latest run: the live status line and the «run now» button
+  unsubLive?.();
+  unsubLive = onSnapshot(query(collection(db, "runs"), orderBy("started_at", "desc"), limit(1)), (snap) => {
+    const last = snap.docs[0]?.data();
+    lastRun = last || null; renderLive();
+    if (last) $("#btn-run").title = "Последний запуск: " + fmtDate(last.started_at) + " — " + (STATUS_RUN[last.status] || last.status);
+  }, (e) => toast("Ошибка загрузки статуса: " + e.message, true));
+}
+document.addEventListener("visibilitychange", () => {
+  clearTimeout(hideTimer);
+  if (document.hidden) {
+    hideTimer = setTimeout(() => {
+      unsubFinds?.(); unsubHits?.(); unsubTaken?.(); unsubLive?.(); stopTabSubs();
+      unsubFinds = unsubHits = unsubTaken = unsubLive = null; detached = true;
+    }, 10 * 60 * 1000);
+  } else if (detached) {
+    detached = false; subscribeFinds(); subscribeLive(); TAB_SUBS[currentTab]?.();
+  }
 });
 
 // ---------- tabs ----------
@@ -77,6 +112,7 @@ document.querySelectorAll(".tabs button").forEach((b) => {
   b.onclick = () => {
     document.querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("active", x === b));
     document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("hidden", t.id !== "tab-" + b.dataset.tab));
+    activateTab(b.dataset.tab);
   };
 });
 
