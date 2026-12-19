@@ -21,7 +21,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
-from finder import ai, alive, common, deals, digest, geo, prefilter, remote, state, telegram
+from finder import ai, alive, common, comps, deals, digest, geo, prefilter, remote, state, telegram
 from finder.dedup import fingerprint, title_fingerprint
 from finder.common import Ad, log
 from finder.sources import alo, bazar, olx
@@ -349,7 +349,18 @@ def run(dry_run: bool) -> int:
                     # «free» ads that name a price in the description count as paid
                     paid = bool(ad.price) or bool(str(verdict.get("hidden_price") or "").strip())
                     # paid ads have their own Telegram threshold (dashboard «платные от оценки»), it may be below min_score
-                    notify = bool(hunt) or (score >= int(settings.get("paid_min_score", 8)) if paid else is_hit)
+                    paid_min = int(settings.get("paid_min_score", 8))
+                    if paid and score >= paid_min and not hunt and (settings.get("paid_check") or {}).get("enabled", True):
+                        # real margin check on eBay sold prices (finder/comps.py): only clearly profitable paid ads go out
+                        pc = settings.get("paid_check") or {}
+                        paid_pass = comps.paid_ok(verdict, comps.buy_price(ad.price, str(verdict.get("hidden_price") or "")),
+                                                  ratio=float(pc.get("ratio", 3)), min_profit=float(pc.get("min_profit_eur", 15)),
+                                                  fees=float(pc.get("fees", 0.15)), min_score=paid_min)
+                        log.info("[paid check] %s — %s", ad.title, verdict.get("sold_note"))
+                        score = verdict.get("score", score)
+                    else:
+                        paid_pass = True
+                    notify = bool(hunt) or ((score >= paid_min and paid_pass) if paid else is_hit)
                     if notify and not dry_run and remote.already_sent(ad):
                         log.info("Already sent to Telegram earlier, not repeating: %s", ad.url)
                         notify = False
