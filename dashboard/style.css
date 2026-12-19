@@ -170,3 +170,6 @@ table.runs { width: 100%; border-collapse: collapse; margin-top: 16px; backgroun
 .find .buy { font-size: 14px; margin: 2px 0 4px; color: #e0b341; }
 .status button[data-dst="bought"].on { background: var(--good); border-color: var(--good); color: #062; }
 .status button[data-dst="skip"].on { background: #6b7280; border-color: #6b7280; color: #fff; }
+
+.find .ends { font-size: 13px; margin: 0 0 4px; color: #7fc7ff; }
+.find .ends.over { color: var(--muted, #888); text-decoration: line-through; }

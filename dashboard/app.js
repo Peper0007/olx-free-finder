@@ -7,7 +7,7 @@ import { DEFAULTS } from "./defaults.js";
 
 const REPO = "Peper0007/olx-free-finder";
 const WORKFLOW = "finder.yml";
-const SOURCE_NAMES = { olx: "OLX", olx_cheap: "OLX дешёвые", bazar: "Bazar.bg", alo: "Alo.bg" };
+const SOURCE_NAMES = { olx: "OLX", olx_cheap: "OLX дешёвые", bazar: "Bazar.bg", alo: "Alo.bg", balkan: "BalkanAuction" };
 const STATUS = { new: "новое", interesting: "интересно", taken: "забрал", gone: "уже забрали", spam: "спам", low_profit: "невыгодно", skip: "мимо" };
 // statuses that move a find out of «Находки» into its own tab
 const FOLDERS = {
@@ -27,8 +27,8 @@ const db = getFirestore(app);
 
 let settings = structuredClone(DEFAULTS);
 let finds = [];
-let unsubFinds = null, unsubRuns = null, unsubLimits = null, unsubTaken = null, unsubHits = null, unsubDeals = null;
-let deals = [];
+let unsubFinds = null, unsubRuns = null, unsubLimits = null, unsubTaken = null, unsubHits = null, unsubDeals = null, unsubAuctions = null;
+let deals = [], auctions = [];
 let taken = [];                       // all finds whose status is a folder (taken / gone / spam)
 let latest = [], hitsAll = [];        // latest-N window + every find at/above the threshold
 let todayOnly = false;
@@ -53,7 +53,7 @@ $("#btn-logout").onclick = () => signOut(auth);
 onAuthStateChanged(auth, async (user) => {
   if (!user) {
     $("#login").classList.remove("hidden"); $("#app").classList.add("hidden");
-    unsubFinds?.(); unsubRuns?.(); unsubLimits?.(); unsubTaken?.(); unsubHits?.(); unsubDeals?.();
+    unsubFinds?.(); unsubRuns?.(); unsubLimits?.(); unsubTaken?.(); unsubHits?.(); unsubDeals?.(); unsubAuctions?.();
     return;
   }
   $("#user-email").textContent = user.email;
@@ -69,7 +69,7 @@ onAuthStateChanged(auth, async (user) => {
     toast("Ошибка загрузки настроек: " + (e?.message || e) + " — обнови страницу (Ctrl+F5).", true);
   }
   $("#login").classList.add("hidden"); $("#app").classList.remove("hidden");
-  subscribeFinds(); subscribeRuns(); subscribeLimits(); subscribeDeals(); loadGhToken();
+  subscribeFinds(); subscribeRuns(); subscribeLimits(); subscribeDeals(); subscribeAuctions(); loadGhToken();
 });
 
 // ---------- tabs ----------
@@ -135,6 +135,9 @@ function fillForms() {
   for (const k of ["optics", "repair", "typo", "soc"]) {
     setChk(`#ds-${k}`, g[k]?.enabled !== false); setVal(`#ds-${k}-max`, g[k]?.max_eur ?? ""); setVal(`#ds-${k}-q`, (g[k]?.queries || []).join("\n"));
   }
+  const au = g.auction || {};
+  setChk("#as-enabled", au.enabled !== false); setVal("#as-max", au.max_eur ?? 20); setVal("#as-maxai", au.max_ai ?? 6);
+  setVal("#as-cats", (au.categories || []).join("\n"));
   setVal("#d-score", d.min_score ?? 6); if ($("#d-score-val")) $("#d-score-val").textContent = d.min_score ?? 6;
   setVal("#f-score", s.min_score); if ($("#f-score-val")) $("#f-score-val").textContent = s.min_score;
   renderBotState();
@@ -180,6 +183,9 @@ async function save(part) {
       g[k] = { ...(g[k] || {}), enabled: $(`#ds-${k}`).checked, max_eur: Math.max(1, +$(`#ds-${k}-max`).value || g[k]?.max_eur || 100),
                queries: lines($(`#ds-${k}-q`).value) };
     }
+    g.auction = { ...(g.auction || {}), enabled: $("#as-enabled").checked, max_eur: Math.max(1, +$("#as-max").value || 20),
+                  max_ai: Math.max(0, Math.min(50, +$("#as-maxai").value || 0)),
+                  categories: lines($("#as-cats").value).map((c) => c.replace(/\D.*$/, "")).filter(Boolean) };
     patch = { deals: { enabled: $("#ds-enabled").checked, every_min: Math.max(20, Math.min(1440, +$("#ds-every").value || 60)),
                        max_ai_per_run: Math.max(0, Math.min(200, +$("#ds-maxai").value || 0)), groups: g } };
   } else if (part === "limits") {
@@ -447,7 +453,7 @@ $("#finds").addEventListener("click", onCardClick);
 for (const cfg of Object.values(FOLDERS)) $(`#${cfg.tab}`).addEventListener("click", onCardClick);
 
 // ---------- deals («Сделки»: paid ads worth buying, dashboard only) ----------
-const DEAL_KIND = { optics: "📷 оптика", repair: "🔧 за ремонт", typo: "✏️ опечатка", soc: "☭ соц-ретро" };
+const DEAL_KIND = { optics: "📷 оптика", repair: "🔧 за ремонт", typo: "✏️ опечатка", soc: "☭ соц-ретро", auction: "🔨 аукцион" };
 const DEAL_STATUS = { new: "новое", interesting: "интересно", bought: "купил", skip: "мимо" };
 function subscribeDeals() {
   unsubDeals?.();
@@ -465,6 +471,7 @@ $("#d-limit").onchange = subscribeDeals;
 function renderDeals() {
   const minS = +$("#d-score").value, kind = $("#d-kind").value, src = $("#d-source").value, st = $("#d-status").value;
   const q = $("#d-search").value.trim().toLowerCase();
+  const deals = allDeals();  // the auctions have their own tab
   const list = deals.filter((f) => (f.score ?? 0) >= minS && (!kind || f.kind === kind) && (!src || f.source === src) &&
     (st ? (f.status || "new") === st : f.status !== "skip") &&
     (!q || `${f.title} ${f.items} ${f.description || ""} ${f.query_en || ""}`.toLowerCase().includes(q)));
@@ -474,7 +481,7 @@ function renderDeals() {
     `<div><b>${deals.length}</b><span>оценено (последние)</span></div>` +
     `<div><b>${good.length}</b><span>выгодных ≥ ${settings.deals?.min_score ?? 6}</span></div>` +
     `<div><b>${deals.filter((f) => f.analyzed_at?.toDate?.().toDateString() === today).length}</b><span>оценено сегодня</span></div>` +
-    Object.entries(DEAL_KIND).map(([k, t]) => `<div><b>${good.filter((f) => f.kind === k).length}</b><span>${t}</span></div>`).join("");
+    Object.entries(DEAL_KIND).filter(([k]) => k !== "auction").map(([k, t]) => `<div><b>${good.filter((f) => f.kind === k).length}</b><span>${t}</span></div>`).join("");
   $("#deals-empty").classList.toggle("hidden", list.length > 0);
   $("#deals").innerHTML = list.map(dealHTML).join("");
 }
@@ -489,7 +496,8 @@ function dealHTML(f) {
       <div class="body">
         <span class="kind">${DEAL_KIND[f.kind] || esc(f.kind)}</span>
         <a class="title" href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.title)}</a>
-        <p class="buy">🛒 Купить за <b>${esc(f.price_eur)} €</b></p>
+        <p class="buy">${f.kind === "auction" ? (f.lot_type === "fixed" ? "🛒 Купить сейчас за" : "🔨 Ставка сейчас") : "🛒 Купить за"} <b>${esc(f.price_eur)} €</b></p>
+        ${f.ends_at ? `<p class="ends ${f.ends_at * 1000 < Date.now() ? "over" : ""}">⏳ ${endsText(f.ends_at)}</p>` : ""}
         <p class="price">💰 Продать: Etsy <b>${esc(f.price_etsy || "—")}</b> · eBay <b>${esc(f.price_ebay || "—")}</b>${f.price_conf && f.price_conf !== "высокая" ? ` <span class="conf ${f.price_conf === "низкая" ? "low" : ""}">· ${esc(f.price_conf)} уверенность</span>` : ""}</p>
         ${f.items ? `<p>🔎 ${esc(f.items)}</p>` : ""}
         ${f.why ? `<p class="muted">💡 ${esc(f.why)}</p>` : ""}
@@ -497,13 +505,56 @@ function dealHTML(f) {
         <p class="checks">🔍 ${priceLinks(f.query_en || f.title)}${f.query_en ? ` <span class="muted small">«${esc(f.query_en)}»</span>` : ""}</p>
         <p class="meta">🚚 ${esc(f.pickup || "—")}</p>
         <p class="meta">📍 ${esc(f.location || "?")} · ${SOURCE_NAMES[f.source] || f.source}</p>
-        <p class="meta">🕐 ${f.posted_at ? "опубликовано " + ago(f.posted_at * 1000) + " · " : ""}оценено ${fmtDate(f.analyzed_at)}</p>
+        <p class="meta">🕐 ${f.kind === "auction" ? "" : f.posted_at ? "опубликовано " + ago(f.posted_at * 1000) + " · " : ""}оценено ${fmtDate(f.analyzed_at)}</p>
         <div class="status">
           ${Object.entries(DEAL_STATUS).map(([k, v]) => `<button data-deal="${esc(f.id)}" data-dst="${k}" class="${(f.status || "new") === k ? "on" : ""}">${v}</button>`).join("")}
         </div>
       </div>
     </article>`;
 }
+// ---------- auctions («Аукционы»: BalkanAuction lots, stored with the deals as kind "auction") ----------
+function allDeals() { return deals.filter((f) => f.kind !== "auction"); }
+function endsText(sec) {
+  const ms = sec * 1000 - Date.now();
+  const at = new Date(sec * 1000).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  if (ms <= 0) return `торги закончились (${at})`;
+  const m = Math.round(ms / 60000), d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60);
+  return `до конца ${d ? d + " д " : ""}${h ? h + " ч " : ""}${d ? "" : (m % 60) + " мин"} · ${at}`;
+}
+function subscribeAuctions() {
+  unsubAuctions?.();
+  const since = Date.now() / 1000 - ($("#a-ended").checked ? 7 * 86400 : 0);
+  const q = query(collection(db, "deals"), where("ends_at", ">", since), orderBy("ends_at"), limit(500));
+  unsubAuctions = onSnapshot(q, (snap) => {
+    auctions = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    renderAuctions();
+  }, (e) => toast("Ошибка загрузки аукционов: " + e.message, true));
+}
+$("#a-ended").onchange = subscribeAuctions;
+["#a-score", "#a-status", "#a-search", "#a-sort"].forEach((s) => ($(s).oninput = () => {
+  $("#a-score-val").textContent = $("#a-score").value; renderAuctions();
+}));
+function renderAuctions() {
+  const minS = +$("#a-score").value, st = $("#a-status").value, q = $("#a-search").value.trim().toLowerCase();
+  const list = auctions.filter((f) => (f.score ?? 0) >= minS && (st ? (f.status || "new") === st : f.status !== "skip") &&
+    (!q || `${f.title} ${f.items} ${f.query_en || ""}`.toLowerCase().includes(q)));
+  if ($("#a-sort").value === "score") list.sort((a, b) => (b.score ?? 0) - (a.score ?? 0) || a.ends_at - b.ends_at);
+  const open = auctions.filter((f) => f.ends_at * 1000 > Date.now());
+  $("#auction-stats").innerHTML =
+    `<div><b>${open.length}</b><span>идут сейчас</span></div>` +
+    `<div><b>${open.filter((f) => f.ends_at * 1000 - Date.now() < 86400000).length}</b><span>закончатся за сутки</span></div>` +
+    `<div><b>${auctions.filter((f) => f.status === "interesting").length}</b><span>отмечено «интересно»</span></div>`;
+  $("#auctions-empty").classList.toggle("hidden", list.length > 0);
+  $("#auctions").innerHTML = list.map(dealHTML).join("");
+}
+setInterval(() => { if (!$("#tab-auctions").classList.contains("hidden")) renderAuctions(); }, 60000);
+$("#auctions").addEventListener("click", async (e) => {
+  const b = e.target.closest("button[data-dst]");
+  if (!b) return;
+  try { await updateDoc(doc(db, "deals", b.dataset.deal), { status: b.dataset.dst, status_at: new Date() }); }
+  catch (err) { toast("Не удалось сменить статус: " + err.message, true); }
+});
+
 $("#deals").addEventListener("click", async (e) => {
   const b = e.target.closest("button[data-dst]");
   if (!b) return;

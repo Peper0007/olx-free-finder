@@ -250,6 +250,21 @@ export const DEFAULTS = {
         "queries": [
           "социализъм"
         ]
+      },
+      "auction": {
+        "enabled": true,
+        "max_eur": 20,
+        "window_h": 240,
+        "pages": 2,
+        "max_ai": 6,
+        "categories": [
+          "409",
+          "414",
+          "404",
+          "826",
+          "949",
+          "407"
+        ]
       }
     }
   }

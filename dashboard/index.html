@@ -36,6 +36,7 @@
       <button data-tab="gone">Забранные другими</button>
       <button data-tab="spam">Спам</button>
       <button data-tab="deals">Сделки</button>
+      <button data-tab="auctions">Аукционы</button>
       <button data-tab="settings">Настройки</button>
       <button data-tab="filters">Фильтры слов</button>
       <button data-tab="criteria">Критерии ИИ</button>
@@ -165,6 +166,41 @@
       </section>
 
       <!-- SETTINGS -->
+      <!-- AUCTIONS -->
+      <section id="tab-auctions" class="tab hidden">
+        <p class="muted small">Новые лоты BalkanAuction из выбранных категорий, которые ИИ считает сильно дешевле рынка. Цена у аукциона — текущая ставка,
+          она ещё может вырасти; у лотов «купить сейчас» — окончательная. Бот проверяет вместе со сделками (раз в час), ставки не делает —
+          только показывает здесь, в Telegram не пишет.</p>
+        <div class="stats" id="auction-stats"></div>
+        <div class="toolbar">
+          <label>Оценка от <input id="a-score" type="range" min="0" max="10" value="6"> <b id="a-score-val">6</b></label>
+          <label>Статус
+            <select id="a-status"><option value="">все, кроме «мимо»</option><option value="new">новые</option><option value="interesting">интересно</option>
+              <option value="bought">купил</option><option value="skip">мимо</option></select>
+          </label>
+          <label>Сортировка
+            <select id="a-sort"><option value="ends">скоро закончатся</option><option value="score">по оценке</option></select>
+          </label>
+          <input id="a-search" type="search" placeholder="Поиск по названию…">
+          <label class="switch"><input id="a-ended" type="checkbox"> закончившиеся за неделю</label>
+        </div>
+        <div id="auctions" class="grid"></div>
+        <p id="auctions-empty" class="muted hidden">Пока пусто. Лоты появятся после ближайшего поиска сделок (раз в час).</p>
+
+        <details class="card deal-settings">
+          <summary><b>Настройки аукционов</b></summary>
+          <label class="switch"><input id="as-enabled" type="checkbox"> Смотреть BalkanAuction</label>
+          <label>Цена лота до, € <input id="as-max" type="number" min="1"></label>
+          <label>Лотов на ИИ за поиск <input id="as-maxai" type="number" min="0" max="50">
+            <span class="hint">Берутся из общего лимита сделок; лоты, которые закончатся раньше, оцениваются первыми.</span></label>
+          <label>Категории (номер из адреса balkanauction.com/bg/category/<b>номер</b>, по одной в строке)
+            <textarea id="as-cats" rows="7"></textarea>
+            <span class="hint">409 — бумага, 414 — старые приборы (фото, телефоны, радио, машинки), 404 — военное, 826 — значки, 949 — игрушки и модели,
+              407 — изделия из металла, 732 — фотоаппараты, 920 — пластинки.</span></label>
+          <button class="btn primary save" data-save="deals">Сохранить настройки аукционов</button>
+        </details>
+      </section>
+
       <section id="tab-settings" class="tab hidden">
         <div class="cards">
           <div class="card">
