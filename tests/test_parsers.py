@@ -113,3 +113,26 @@ def test_paid_parsing_for_deals():
     assert [a.ad_id for a in bazar.parse_listing(BAZAR, max_price=100)] == ["56928821"]
     assert bazar.price_eur("15,34 €") == 15.34 and bazar.price_eur("Договаряне") is None
     assert bazar.price_eur("39,12 лв") == 20.0
+
+
+def test_balkan_listing():
+    from finder.sources import balkan
+    assert balkan.seconds_left("6д 3ч 4м") == 6 * 86400 + 3 * 3600 + 4 * 60
+    assert balkan.seconds_left("3м 41с") == 221 and balkan.seconds_left("16 секунди") == 16
+    assert balkan.seconds_left("завършил") is None
+    item = ('<a class="item lowq item_type-{t}" href="https://balkanauction.com/bg/auction/{id}">'
+            '<img class="thumb" src="/uploaded/1/0/{id}/thumb/{id}_b_1.jpg"><div class="stuff">'
+            '<div class="title">{title}</div><div class="price-wrapper"><span class="int-part">{i}</span>'
+            '<sup class="frac-part">{f}</sup>&nbsp;€</div><div class="time-remaining {c}">{left}</div>'
+            '<div class="seller"><span class="username">Ivan</span></div></div></a>')
+    html = ('<div class="auction-list search grid">'
+            + item.format(t="standart", id=11, title="Стара визитка", i="2", f="50", c="", left="2ч 5м")
+            + item.format(t="fixedPrice", id=12, title="Значка", i="10", f="00", c="", left="1д 1ч")
+            + item.format(t="standart finished", id=13, title="Готово", i="5", f="00", c="closed", left="завършил")
+            + "</div>")
+    ads = balkan.parse_listing(html, now=1000.0)
+    assert [a.ad_id for a in ads] == ["11", "12"]
+    a, b = ads
+    assert a.price == 2.5 and a.ends_at == 1000.0 + 7500 and a.lot_type == "auction" and a.title == "Стара визитка"
+    assert a.photos == ["https://balkanauction.com/uploaded/1/0/11/11_b_1.jpg"] and a.url.endswith("/auction/11")
+    assert b.lot_type == "fixed" and b.price == 10.0 and a.source == "balkan"

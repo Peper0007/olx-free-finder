@@ -344,3 +344,34 @@ def test_deals_in_full_run_dashboard_only():
          mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": "schedule"}):
         main.run(dry_run=False)
     assert deal_saved == [("7", 9)] and tg == []
+
+
+def test_deals_auctions_first_with_own_cap():
+    """BalkanAuction lots: searched by category, the soonest-ending first, capped, then the normal deals."""
+    from finder import deals, remote
+    settings = json.loads(json.dumps(remote.DEFAULTS))
+    settings["deals"]["sites"] = ["olx"]
+    settings["deals"]["groups"] = {
+        "optics": {"enabled": True, "max_eur": 150, "queries": ["гелиос"]},
+        "auction": {"enabled": True, "max_eur": 20, "window_h": 12, "max_ai": 2, "categories": ["409"]},
+    }
+    lots = []
+    for i, end in enumerate([5000, 2000, 9000]):
+        ad = Ad("balkan", f"b{i}", f"Лот {i}", f"ub{i}", price=3)
+        ad.ends_at, ad.lot_type = 1000.0 + end, "auction"
+        lots.append(ad)
+    called = {}
+
+    def fake_fetch(cats, max_eur, window_h=240, max_pages=2, **kw):
+        called.update(cats=cats, max_eur=max_eur, window_h=window_h)
+        return lots
+    seen, order, descs = {}, [], []
+    with mock.patch.dict(deals.SITES, {"olx": lambda q, c, m: [Ad("olx", "1", "Гелиос", "u1", price=20, posted_at=5)]}), \
+         mock.patch.object(deals.balkan, "fetch", fake_fetch):
+        deals.run(settings, seen, 1000.0, analyze=lambda g: (order.extend(a.ad_id for a in g), descs.extend(a.description for a in g),
+                                                            [{"score": 8} for _ in g])[-1],
+                  save=lambda ad, v: None, requests_left=10, batch=2, time_left=60)
+    assert called == {"cats": ["409"], "max_eur": 20.0, "window_h": 12.0}
+    assert order == ["b1", "b0", "1"], order  # soonest-ending lots first, only max_ai of them, then the rest
+    assert "аукцион" in descs[0] and "До конца торгов: 33 мин" in descs[0], descs[0]
+    assert "deal:balkan:b2" not in seen  # over the cap: not evaluated, retried next time
