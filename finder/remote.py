@@ -29,6 +29,7 @@ DEFAULTS: dict = {
     "paused": False,
     "telegram_enabled": True,
     "min_score": 6,
+    "paid_telegram": False,     # paid ads go to the dashboard only (owner: Telegram = free ads only)
     "paid_min_score": 6,        # Telegram threshold for cheap paid ads (they score high often; avoid flooding the channel)
     # cheap paid ads reach Telegram only with a real margin on eBay sold prices (finder/comps.py paid_ok):
     # median × (1 − fees) ≥ ratio × price and ≥ price + min_profit; no sales found → dashboard only
