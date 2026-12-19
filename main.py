@@ -186,6 +186,14 @@ def check_alive(settings: dict) -> int:
     return gone
 
 
+def _recheck(settings: dict, below: int) -> dict | None:
+    """Second look at mixed lots by a stronger model (settings «lot_recheck»), for scores just under the threshold."""
+    cfg = settings.get("lot_recheck") or {}
+    if not cfg.get("enabled", True) or not cfg.get("model"):
+        return None
+    return {**cfg, "below": below}
+
+
 def run(dry_run: bool) -> int:
     settings = remote.load_settings()
     trigger = "manual" if os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch" else "schedule"
@@ -301,7 +309,8 @@ def run(dry_run: bool) -> int:
             try:
                 return group, ai.analyze_batch(group, model=settings.get("model"), fallbacks=settings.get("fallback_models"),
                                                criteria=settings.get("criteria"),
-                                               examples=examples, home=hint)
+                                               examples=examples, home=hint,
+                                               recheck=_recheck(settings, min_score))
             except ai.QuotaExhausted:
                 stop.set()
                 return group, "quota"
@@ -369,7 +378,8 @@ def run(dry_run: bool) -> int:
                 def analyze_deals(group: list[Ad]):
                     try:
                         return ai.analyze_batch(group, model=settings.get("model"), fallbacks=settings.get("fallback_models"),
-                                                criteria=deal_criteria, home=hint)
+                                                criteria=deal_criteria, home=hint,
+                                                recheck=_recheck(settings, int((settings.get("deals") or {}).get("min_score", 6))))
                     except ai.QuotaExhausted:
                         return "quota"
 
