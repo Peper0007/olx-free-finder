@@ -101,3 +101,35 @@ def test_paid_margin_three_times():
     v = {"score": 7, "query_en": "x"}
     assert not comps.paid_ok(v, 5, ratio=3, min_profit=15, fees=0.15, min_score=6, lookup=lambda q: None)  # unchecked
     assert v["score"] == 7  # unchecked: score kept, just not sent
+
+
+def test_google_fallback_when_ebay_blocks(monkeypatch):
+    import importlib
+    import finder.comps as c
+    real_sold = importlib.reload(c).sold  # conftest patched the module attribute; reload gives the real one
+    calls = []
+
+    def fake_get(url, **kw):
+        calls.append(url)
+        raise RuntimeError("403 Client Error: Forbidden")
+
+    class Resp:
+        status_code = 200
+
+        def json(self):
+            return {"candidates": [{"content": {"parts": [{"text": 'ok {"prices_eur": [20, 25, 30, 35], "note": "4 продажи"}'}]}}]}
+    monkeypatch.setattr(c, "get", fake_get)
+    monkeypatch.setattr("requests.post", lambda *a, **kw: Resp())
+    monkeypatch.setenv("GEMINI_API_KEY", "x")
+    c.GOOGLE_MODEL = "m"
+    from finder import ai
+    monkeypatch.setattr(ai, "_wait_turn", lambda *a: None)
+    s = real_sold("brass letter scale")
+    assert s["src"] == "Google" and s["n"] == 4 and s["median"] == 27.5
+    real_sold("another")
+    assert len(calls) == 1  # after the first 403 eBay is skipped for the rest of the run
+    v = c.check({"score": 7, "query_en": "x"}, 5, ship_eur=0, fees=0.15, min_profit=10, min_score=6, lookup=lambda q: s)
+    assert "Google" in v["sold_note"] and v["sold_src"] == "Google"
+    v = {"score": 7, "query_en": "x"}
+    assert c.paid_ok(v, 5, ratio=3, min_profit=15, fees=0.15, min_score=6, lookup=lambda q: None, unchecked_ok=True)
+    assert "по оценке ИИ" in v["sold_note"]
