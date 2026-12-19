@@ -357,7 +357,7 @@ def run(dry_run: bool) -> int:
                         paid_pass = comps.paid_ok(verdict, comps.buy_price(ad.price, str(verdict.get("hidden_price") or "")),
                                                   ratio=float(pc.get("ratio", 3)), min_profit=float(pc.get("min_profit_eur", 15)),
                                                   fees=float(pc.get("fees", 0.15)), min_score=paid_min,
-                                                  unchecked_ok=bool(pc.get("send_unchecked", True)))
+                                                  unchecked_ok=score >= int(pc.get("unchecked_min_score", 8)))
                         log.info("[paid check] %s — %s", ad.title, verdict.get("sold_note"))
                         score = verdict.get("score", score)
                     else:
