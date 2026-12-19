@@ -64,6 +64,8 @@ DEFAULTS: dict = {
         "every_min": 60,          # search at most once per this many minutes
         "max_ai_per_run": 24,     # ads per deals run; Gemini gets only the requests the free/cheap finds left
         "min_score": 6,           # dashboard: show from this score by default
+        # real eBay sold prices (finder/comps.py): a deal shows only if median × (1 − fees) − price − ship ≥ min_profit
+        "comps": {"enabled": True, "fees": 0.15, "min_profit_eur": 10, "ship_eur": 5},
         "sites": ["olx", "bazar", "alo"],
         "groups": {
             "optics": {"enabled": True, "max_eur": 150, "olx_category": "",
@@ -390,6 +392,10 @@ def save_deal(ad: Ad, verdict: dict, run_id: str | None) -> None:
                 "pickup": str(verdict.get("pickup", ""))[:100],
                 "ends_at": float(ad.ends_at) if ad.ends_at else None,
                 "lot_type": ad.lot_type,
+                "sold_note": str(verdict.get("sold_note", ""))[:200],
+                "sold_n": int(verdict.get("sold_n", 0) or 0),
+                "sold_median": float(verdict.get("sold_median", 0) or 0),
+                "sold_net": float(verdict.get("sold_net", 0) or 0) if "sold_net" in verdict else None,
                 "analyzed_at": _now(),
                 "run_id": run_id,
             },

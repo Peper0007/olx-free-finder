@@ -16,6 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote
 
 from .common import Ad, get, log
+from . import comps
 from .sources import alo, balkan, bazar, olx
 
 GROUPS = {"optics": "оптика", "repair": "ремонт", "typo": "опечатка", "soc": "соц-ретро", "auction": "аукцион"}
@@ -173,7 +174,8 @@ def run(settings: dict, seen: dict, now: float, *, analyze, save, requests_left:
     rest = sorted((a for a in ads if a.deal != "auction"), key=lambda a: a.posted_at or 0, reverse=True)
     ads = lots + rest
     limit = min(int(cfg.get("max_ai_per_run", 24)), max(0, requests_left) * batch)
-    min_score = int(cfg.get("min_score", 6))  # below it the deal isn't worth buying: don't clutter the dashboard
+    min_score = int(cfg.get("min_score", 6))
+    ccfg = cfg.get("comps") or {}  # real eBay sold prices check (finder/comps.py)  # below it the deal isn't worth buying: don't clutter the dashboard
     todo = ads[:limit]
     log.info("Deals: %s new ads, %s to Gemini (%s requests left this run)", len(ads), len(todo), requests_left)
     analyzed = saved = 0
@@ -199,6 +201,12 @@ def run(settings: dict, seen: dict, now: float, *, analyze, save, requests_left:
             analyzed += 1
             seen[SEEN_PREFIX + ad.key] = now
             log.info("[deal %s %s/10] %s — %s € — %s", ad.deal, verdict.get("score", 0), ad.title, ad.price, ad.url)
+            if ccfg.get("enabled", True) and int(verdict.get("score", 0) or 0) >= min_score:
+                ship = float(ccfg.get("ship_eur", 5)) if ad.deal == "auction" else 0.0
+                verdict = comps.check(verdict, float(ad.price or 0), ship_eur=ship, fees=float(ccfg.get("fees", 0.15)),
+                                      min_profit=float(ccfg.get("min_profit_eur", 10)), min_score=min_score,
+                                      lookup=comps.sold)
+                log.info("[deal sold] %s — %s", ad.title, verdict.get("sold_note"))
             if int(verdict.get("score", 0) or 0) < min_score:
                 continue  # e.g. asking price at or above the market — evaluated, marked seen, not shown
             save(ad, verdict)
