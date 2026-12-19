@@ -4,6 +4,12 @@ export const DEFAULTS = {
   "telegram_enabled": true,
   "min_score": 6,
   "paid_min_score": 8,
+  "paid_check": {
+    "enabled": true,
+    "ratio": 3,
+    "min_profit_eur": 15,
+    "fees": 0.15
+  },
   "max_ai_per_run": 100,
   "learn_from_marks": true,
   "loud_score": 8,
@@ -58,7 +64,7 @@ export const DEFAULTS = {
     },
     "olx_cheap": {
       "enabled": true,
-      "max_eur": 5,
+      "max_eur": 15,
       "pages": 3,
       "categories": [
         "antiki-i-kolektsii",
