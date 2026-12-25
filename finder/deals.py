@@ -6,7 +6,8 @@ Three groups of searches on OLX.bg, Bazar.bg and Alo.bg (settings → deals):
 - typo   — brand names spelled wrong: few buyers find them, so the price can be below the market.
 
 Runs at most once per `every_min` minutes, uses only the Gemini requests left after the free/cheap finds,
-saves to its own Firestore collection «deals» (dashboard tab «Сделки») and never writes to Telegram.
+saves to its own Firestore collection «deals» (dashboard tab «Сделки») and never writes to Telegram itself
+(reminders about auctions marked «интересно» — finder/alerts.py).
 """
 from __future__ import annotations
 
