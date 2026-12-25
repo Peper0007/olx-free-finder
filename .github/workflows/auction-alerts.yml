@@ -1,0 +1,36 @@
+name: Auction alerts
+
+# Напоминание в Telegram за 10 минут до конца аукциона, отмеченного «интересно» (finder/alerts.py).
+# Стартует вместе с каждым запуском поиска (его каждые 10 минут будит cron-job.org), но не ждёт его окончания.
+on:
+  workflow_run:
+    workflows: ["Free stuff finder"]
+    types: [requested]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: auction-alerts
+  cancel-in-progress: false
+
+jobs:
+  alerts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Send alerts
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: python -m finder.alerts
