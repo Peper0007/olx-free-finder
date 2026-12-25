@@ -394,6 +394,8 @@ def save_find(ad: Ad, verdict: dict, sent: bool, run_id: str | None) -> None:
             },
             merge=True,  # keeps the user's "status" field if the ad is re-analyzed
         )
+        if int(verdict.get("score", 0)) >= OPEN_MIN_SCORE:
+            _open_list()["v"][doc_id] = [ad.url, ad.source, int(time.time()), 0, int(verdict.get("score", 0))]
     except Exception as exc:
         log.error("Firestore save_find failed: %s", exc)
 
@@ -488,34 +490,59 @@ def add_gemini_used(n: int) -> None:
         e["used"] = int(e.get("used", 0)) + int(n or 0)
 
 
+OPEN_DAYS = 14
+OPEN_MIN_SCORE = 6  # main.py sets it from the settings
+
+
+def _open_list() -> dict:
+    """Open finds to re-check, kept in state/seen.json: {doc id: [url, source, analyzed, last checked, score]}.
+    Reading them from Firestore meant every find of 14 days each hour — tens of thousands of reads, more than
+    the free daily quota. Firestore is asked for the list only once, later save_find() adds to it."""
+    e = CACHE.get("open")
+    if not isinstance(e, dict) or not isinstance(e.get("v"), dict):
+        e = CACHE["open"] = {"v": {}, "seeded": False}
+    return e
+
+
+def _seed_open(db, e: dict, min_score: int) -> None:
+    for d in db.collection("finds").where("score", ">=", min_score).stream():
+        f = d.to_dict()
+        t, c = f.get("analyzed_at"), f.get("checked_at")
+        if t is None or (f.get("status") or "new") not in ("new", "interesting"):
+            continue
+        e["v"].setdefault(d.id, [f.get("url", ""), f.get("source", ""), int(t.timestamp()),
+                                 int(c.timestamp()) if c else 0, int(f.get("score") or 0)])
+    e["seeded"] = True
+
+
 def load_open_finds(min_score: int, max_n: int = 60, recheck_hours: float = 2.0) -> list[dict]:
-    """Open finds (new / interesting, at/above the threshold, last 14 days) due for an «is it still online?» check."""
+    """Open finds (new / interesting, at/above the threshold, last 14 days) due for an «is it still online?» check.
+    Costs at most max_n reads (the owner may have changed the status since)."""
     db = _client()
     if db is None:
         return []
     now = _now().timestamp()
-    out = []
+    e = _open_list()
     try:
-        since = datetime.fromtimestamp(now - 14 * 86400, timezone.utc)
-        for d in db.collection("finds").where("analyzed_at", ">=", since).stream():
-            f = d.to_dict()
-            if int(f.get("score") or 0) < min_score:
+        if not e.get("seeded"):
+            _seed_open(db, e, min_score)
+        e["v"] = {k: v for k, v in e["v"].items() if now - v[2] <= OPEN_DAYS * 86400}
+        due = sorted((k for k, v in e["v"].items() if v[4] >= min_score and now - v[3] >= recheck_hours * 3600),
+                     key=lambda k: e["v"][k][3])[:max_n]  # never-checked first
+        if not due:
+            return []
+        col, out = db.collection("finds"), []
+        for snap in db.get_all([col.document(k) for k in due]):
+            if not snap.exists or ((snap.to_dict() or {}).get("status") or "new") not in ("new", "interesting"):
+                e["v"].pop(snap.id, None)
                 continue
-            if (f.get("status") or "new") not in ("new", "interesting"):
-                continue
-            t = f.get("analyzed_at")
-            if t is None or now - t.timestamp() > 14 * 86400:
-                continue
-            c = f.get("checked_at")
-            if c is not None and now - c.timestamp() < recheck_hours * 3600:
-                continue
-            out.append({"id": d.id, "url": f.get("url", ""), "source": f.get("source", ""),
-                        "checked": c.timestamp() if c else 0})
+            url, source, _, checked, _ = e["v"][snap.id]
+            out.append({"id": snap.id, "url": url, "source": source, "checked": checked})
     except Exception as exc:
         log.warning("Firestore open-finds load failed: %s", exc)
         return []
-    out.sort(key=lambda x: x["checked"])  # never-checked first
-    return out[:max_n]
+    out.sort(key=lambda x: x["checked"])
+    return out
 
 
 def mark_checked(doc_id: str, alive: bool) -> None:
@@ -529,6 +556,12 @@ def mark_checked(doc_id: str, alive: bool) -> None:
         db.collection("finds").document(doc_id).set(patch, merge=True)
     except Exception as exc:
         log.warning("Firestore mark_checked failed: %s", exc)
+        return
+    items = _open_list()["v"]
+    if not alive:
+        items.pop(doc_id, None)
+    elif doc_id in items:
+        items[doc_id][3] = int(_now().timestamp())
 
 
 def finds_since(ts: datetime) -> list[dict]:

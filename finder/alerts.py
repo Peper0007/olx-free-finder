@@ -152,14 +152,21 @@ def main() -> int:
     def load(lo: float, hi: float) -> dict:
         return {d.id: d.to_dict() for d in col.where("ends_at", ">", lo).where("ends_at", "<", hi).stream()}
 
-    first = load(time.time() - SLACK_MIN * 60, time.time() + (LEAD_MIN + WATCH_MIN + SLACK_MIN) * 60)
-    if not any(wanted(f) for f in first.values()):
-        log.info("No auctions marked «интересно» end soon")
-        return 0
-    if not remote.load_settings().get("telegram_enabled", True):
-        log.info("Telegram is switched off in the dashboard")
-        return 0
-    log.info("Auction alerts sent: %s", run(load, lambda k, v: col.document(k).update(v)))
+    try:
+        first = load(time.time() - SLACK_MIN * 60, time.time() + (LEAD_MIN + WATCH_MIN + SLACK_MIN) * 60)
+        if not any(wanted(f) for f in first.values()):
+            log.info("No auctions marked «интересно» end soon")
+            return 0
+        if not remote.load_settings().get("telegram_enabled", True):
+            log.info("Telegram is switched off in the dashboard")
+            return 0
+        log.info("Auction alerts sent: %s", run(load, lambda k, v: col.document(k).update(v)))
+    except Exception as exc:
+        if type(exc).__name__ not in ("ResourceExhausted", "RetryError", "ServiceUnavailable"):
+            raise
+        # daily Firestore quota (resets at 10:00 in Sofia) or a short outage: don't mail the owner every 10 minutes
+        log.warning("Firestore is unavailable, alerts skipped this time: %s", exc)
+        print(f"::warning::Firestore is unavailable, alerts skipped: {type(exc).__name__}")
     return 0
 
 
