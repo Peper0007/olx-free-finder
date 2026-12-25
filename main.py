@@ -223,6 +223,7 @@ def run(dry_run: bool) -> int:
 
     seen = state.load()
     remote.CACHE = seen.setdefault("_cache", {})  # Firestore read cache, saved with the seen ads
+    remote.OPEN_MIN_SCORE = int(settings.get("min_score", 6))
     first_run = not seen
     now = time.time()
     sent = analyzed = 0
