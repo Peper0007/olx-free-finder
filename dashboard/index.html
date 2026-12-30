@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Free Finder — дашборд</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 20'%3E%3Crect width='30' height='20' fill='%23d62612'/%3E%3Crect width='30' height='13.34' fill='%2300966e'/%3E%3Crect width='30' height='6.67' fill='%23fff'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="style.css?v=19">
+  <link rel="stylesheet" href="style.css?v=20">
 </head>
 <body>
   <!-- Login -->
@@ -168,8 +168,9 @@
       <!-- SETTINGS -->
       <!-- AUCTIONS -->
       <section id="tab-auctions" class="tab hidden">
-        <p class="muted small">Новые лоты BalkanAuction из выбранных категорий, которые ИИ считает сильно дешевле рынка. Цена у аукциона — текущая ставка,
-          она ещё может вырасти; у лотов «купить сейчас» — окончательная. Бот проверяет вместе со сделками (раз в час), ставки не делает.
+        <p class="muted small">Новые лоты BalkanAuction из выбранных категорий, которые ИИ считает сильно дешевле рынка. У аукциона показана ставка и время, когда бот её видел:
+          лоты, которым осталось меньше 3 часов, обновляются при каждой проверке (примерно раз в 10 минут), остальные раз в час, ночью — нет.
+          Если ставка выросла и выгоды почти нет, лот тускнеет и уходит в конец. У лотов «купить сейчас» цена окончательная. Ставки бот не делает.
           Отметь лот «интересно» — и бот напишет в Telegram за 10 минут до конца торгов. По остальным лотам он не пишет.</p>
         <div class="stats" id="auction-stats"></div>
         <div class="toolbar">
@@ -348,6 +349,6 @@
     </main>
   </div>
 
-  <script type="module" src="app.js?v=26"></script>
+  <script type="module" src="app.js?v=27"></script>
 </body>
 </html>

@@ -527,7 +527,7 @@ function renderDeals() {
 
 function dealHTML(f) {
   return `
-    <article class="find ${f.status === "skip" ? "dim" : ""}">
+    <article class="find ${f.status === "skip" || (isBid(f) && noProfit(f)) ? "dim" : ""}">
       <a class="ph" href="${esc(f.url)}" target="_blank" rel="noopener">
         ${f.photos?.[0] ? `<img loading="lazy" referrerpolicy="no-referrer" src="${esc(f.photos[0])}" alt="">` : `<div class="nophoto">нет фото</div>`}
         <span class="score ${scoreClass(f.score)}">${f.score}/10</span>
@@ -535,7 +535,8 @@ function dealHTML(f) {
       <div class="body">
         <span class="kind">${DEAL_KIND[f.kind] || esc(f.kind)}</span>
         <a class="title" href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.title)}</a>
-        <p class="buy">${f.kind === "auction" ? (f.lot_type === "fixed" ? "🛒 Купить сейчас за" : "🔨 Ставка сейчас") : "🛒 Купить за"} <b>${esc(f.price_eur)} €</b></p>
+        <p class="buy">${f.kind === "auction" ? (f.lot_type === "fixed" ? "🛒 Купить сейчас за" : "🔨 Ставка") : "🛒 Купить за"} <b>${esc(isBid(f) ? (+f.price_eur || 0).toFixed(2) : f.price_eur)} €</b>${isBid(f) ? ` <span class="muted small">${bidTime(f)}</span>` : ""}</p>
+        ${isBid(f) && noProfit(f) ? `<p class="meta nogain">⚠️ ставка выросла, выгоды почти нет: чистыми ≈ ${bidNet(f).toFixed(0)} €${f.sold_n ? "" : " (по оценке ИИ)"}</p>` : ""}
         ${f.ends_at ? `<p class="ends ${f.ends_at * 1000 < Date.now() ? "over" : ""}">⏳ ${endsText(f.ends_at)}</p>` : ""}
         ${f.kind === "auction" && f.status === "interesting" && (f.alert_sent_at || f.ends_at * 1000 > Date.now()) ? `<p class="meta">🔔 ${f.alert_sent_at ? "напоминание отправлено в Telegram" : "напомню в Telegram за 10 мин до конца"}</p>` : ""}
         <p class="price">💰 Продать: Etsy <b>${esc(f.price_etsy || "—")}</b> · eBay <b>${esc(f.price_ebay || "—")}</b>${f.price_conf && f.price_conf !== "высокая" ? ` <span class="conf ${f.price_conf === "низкая" ? "low" : ""}">· ${esc(f.price_conf)} уверенность</span>` : ""}</p>
@@ -563,6 +564,23 @@ function endsText(sec) {
   const m = Math.round(ms / 60000), d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60);
   return `до конца ${d ? d + " д " : ""}${h ? h + " ч " : ""}${d ? "" : (m % 60) + " мин"} · ${at}`;
 }
+// The bid is a snapshot: the bot re-reads it (finder/bids.py), so the card always says when it was seen.
+const isBid = (f) => f.kind === "auction" && f.lot_type !== "fixed";
+function bidTime(f) {
+  const ms = f.bid_at ? f.bid_at * 1000 : f.analyzed_at?.toMillis?.();
+  if (!ms) return "";
+  const day = new Date(ms).toDateString() === new Date().toDateString() ? {} : { day: "numeric", month: "short" };
+  const found = f.price_found != null && Math.abs(f.price_found - f.price_eur) >= 0.005 ? ` · была ${(+f.price_found).toFixed(2)} €` : "";
+  return `на ${new Date(ms).toLocaleString("ru-RU", { ...day, hour: "2-digit", minute: "2-digit" })}${found}`;
+}
+// Expected profit at this bid: the median of real sales, else the lower end of the AI's guess. null = unknown.
+function bidNet(f) {
+  const c = settings.deals?.comps || {};
+  const guess = parseFloat((String(f.price_ebay || "").match(/\d+(?:[.,]\d+)?/) || String(f.price_etsy || "").match(/\d+(?:[.,]\d+)?/) || [""])[0].replace(",", "."));
+  const sell = f.sold_median > 0 ? f.sold_median : guess;
+  return sell > 0 ? sell * (1 - (c.fees ?? 0.15)) - (+f.price_eur || 0) - (c.ship_eur ?? 5) : null;
+}
+function noProfit(f) { const n = bidNet(f); return n !== null && n < (settings.deals?.comps?.min_profit_eur ?? 10); }
 function subscribeAuctions() {
   unsubAuctions?.();
   const since = Date.now() / 1000 - ($("#a-ended").checked ? 7 * 86400 : 0);
@@ -581,6 +599,7 @@ function renderAuctions() {
   const list = auctions.filter((f) => (f.score ?? 0) >= minS && (st ? (f.status || "new") === st : f.status !== "skip") &&
     (!q || `${f.title} ${f.items} ${f.query_en || ""}`.toLowerCase().includes(q)));
   if ($("#a-sort").value === "score") list.sort((a, b) => (b.score ?? 0) - (a.score ?? 0) || a.ends_at - b.ends_at);
+  list.sort((a, b) => (isBid(a) && noProfit(a)) - (isBid(b) && noProfit(b)));  // no longer worth it → to the end (stable sort)
   const open = auctions.filter((f) => f.ends_at * 1000 > Date.now());
   $("#auction-stats").innerHTML =
     `<div><b>${open.length}</b><span>идут сейчас</span></div>` +
