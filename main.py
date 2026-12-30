@@ -21,7 +21,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
-from finder import ai, alive, common, comps, deals, digest, geo, prefilter, remote, state, telegram
+from finder import ai, alive, bids, common, comps, deals, digest, geo, prefilter, remote, state, telegram
 from finder.dedup import fingerprint, title_fingerprint
 from finder.common import Ad, log
 from finder.sources import alo, bazar, olx
@@ -426,6 +426,10 @@ def run(dry_run: bool) -> int:
         if not dry_run and now - float(seen.get("_alive_last", 0)) >= 3600:
             seen["_alive_last"] = now
             stats["gone_checked"] = check_alive(settings)
+
+        # «Аукционы»: re-read the current bids of the lots still running (finder/bids.py)
+        if not dry_run:
+            stats["bids_refreshed"] = bids.run(settings, seen, now)
 
         if len(failed) == len(counts) and counts and telegram_on:
             telegram.send_text("⚠️ Поиск бесплатных объявлений: ни один сайт не ответил. "
