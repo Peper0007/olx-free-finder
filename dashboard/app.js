@@ -536,7 +536,7 @@ function dealHTML(f) {
         <span class="kind">${DEAL_KIND[f.kind] || esc(f.kind)}</span>
         <a class="title" href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.title)}</a>
         <p class="buy">${f.kind === "auction" ? (f.lot_type === "fixed" ? "🛒 Купить сейчас за" : "🔨 Ставка") : "🛒 Купить за"} <b>${esc(isBid(f) ? (+f.price_eur || 0).toFixed(2) : f.price_eur)} €</b>${isBid(f) ? ` <span class="muted small">${bidTime(f)}</span>` : ""}</p>
-        ${isBid(f) && noProfit(f) ? `<p class="meta nogain">⚠️ ставка выросла, выгоды почти нет: чистыми ≈ ${bidNet(f).toFixed(0)} €${f.sold_n ? "" : " (по оценке ИИ)"}</p>` : ""}
+        ${isBid(f) && noProfit(f) ? `<p class="meta nogain">⚠️ ${f.price_found != null && f.price_eur > f.price_found ? "ставка выросла, " : ""}выгоды почти нет: чистыми ≈ ${bidNet(f).toFixed(0)} €${f.sold_n ? "" : " (по оценке ИИ)"}</p>` : ""}
         ${f.ends_at ? `<p class="ends ${f.ends_at * 1000 < Date.now() ? "over" : ""}">⏳ ${endsText(f.ends_at)}</p>` : ""}
         ${f.kind === "auction" && f.status === "interesting" && (f.alert_sent_at || f.ends_at * 1000 > Date.now()) ? `<p class="meta">🔔 ${f.alert_sent_at ? "напоминание отправлено в Telegram" : "напомню в Telegram за 10 мин до конца"}</p>` : ""}
         <p class="price">💰 Продать: Etsy <b>${esc(f.price_etsy || "—")}</b> · eBay <b>${esc(f.price_ebay || "—")}</b>${f.price_conf && f.price_conf !== "высокая" ? ` <span class="conf ${f.price_conf === "низкая" ? "low" : ""}">· ${esc(f.price_conf)} уверенность</span>` : ""}</p>
